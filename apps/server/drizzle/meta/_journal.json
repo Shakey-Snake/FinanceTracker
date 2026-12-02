@@ -8,6 +8,13 @@
       "when": 1796192827820,
       "tag": "0000_nasty_puck",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796193351901,
+      "tag": "0001_freezing_the_stranger",
+      "breakpoints": true
     }
   ]
 }

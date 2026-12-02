@@ -1,5 +1,6 @@
 import path from 'node:path';
 import dotenv from 'dotenv';
+import cron from 'node-cron';
 import { z } from 'zod';
 import { repoRoot } from './paths';
 
@@ -13,6 +14,11 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().optional(),
   AKAHU_APP_TOKEN: z.string().optional(),
   AKAHU_USER_TOKEN: z.string().optional(),
+  AKAHU_BASE_URL: z.string().url().default('https://api.akahu.io/v1'),
+  /** Cron expression (NZ time) for scheduled syncs, or "off". Default: every 2 hours at :15. */
+  SYNC_CRON: z.string().default('15 */2 * * *'),
+  SYNC_BACKFILL_DAYS: z.coerce.number().int().min(1).max(3650).default(730),
+  SYNC_OVERLAP_DAYS: z.coerce.number().int().min(0).max(365).default(14),
 });
 
 export interface AppConfig {
@@ -22,7 +28,13 @@ export interface AppConfig {
   /** Absolute path to the SQLite file, or ':memory:'. */
   dbPath: string;
   sessionSecret: string;
-  akahu: { appToken: string; userToken: string } | null;
+  akahu: { appToken: string; userToken: string; baseUrl: string } | null;
+  sync: {
+    /** null = scheduled sync disabled. */
+    cron: string | null;
+    backfillDays: number;
+    overlapDays: number;
+  };
 }
 
 function isReal(value: string | undefined): value is string {
@@ -40,6 +52,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     sessionSecret = 'dev-only-insecure-session-secret-do-not-use-in-prod';
   }
 
+  const syncCron = env.SYNC_CRON.trim().toLowerCase() === 'off' ? null : env.SYNC_CRON.trim();
+  if (syncCron && !cron.validate(syncCron)) {
+    throw new Error(`SYNC_CRON is not a valid cron expression: "${syncCron}"`);
+  }
+
   const dbPath = env.DB_PATH === ':memory:' ? env.DB_PATH : path.resolve(repoRoot, env.DB_PATH);
 
   return {
@@ -50,8 +67,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     sessionSecret,
     akahu:
       isReal(env.AKAHU_APP_TOKEN) && isReal(env.AKAHU_USER_TOKEN)
-        ? { appToken: env.AKAHU_APP_TOKEN, userToken: env.AKAHU_USER_TOKEN }
+        ? {
+            appToken: env.AKAHU_APP_TOKEN,
+            userToken: env.AKAHU_USER_TOKEN,
+            baseUrl: env.AKAHU_BASE_URL,
+          }
         : null,
+    sync: {
+      cron: syncCron,
+      backfillDays: env.SYNC_BACKFILL_DAYS,
+      overlapDays: env.SYNC_OVERLAP_DAYS,
+    },
   };
 }
 

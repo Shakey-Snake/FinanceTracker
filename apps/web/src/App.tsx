@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Activity, Database, KeyRound, RefreshCw, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AccountsCard } from '@/components/AccountsCard';
+import { SyncCard } from '@/components/SyncCard';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -47,9 +49,12 @@ export default function App() {
         </div>
         <div>
           <h1 className="text-lg font-semibold leading-tight">Finance Tracker</h1>
-          <p className="text-muted-foreground text-sm">Phase 0 · scaffold</p>
+          <p className="text-muted-foreground text-sm">Phase 1 · Akahu sync</p>
         </div>
       </header>
+
+      <SyncCard />
+      <AccountsCard />
 
       <Card>
         <CardHeader>
