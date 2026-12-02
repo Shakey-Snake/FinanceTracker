@@ -5,9 +5,14 @@ import { AkahuClient } from './akahu/client';
 import type { AppConfig } from './config';
 import { openDb, runMigrations, type DbHandle } from './db/client';
 import { webDistDir } from './paths';
+import { seedDefaultCategories } from './categorise/seed';
+import { registerErrorHandler } from './lib/http';
 import { accountRoutes } from './routes/accounts';
+import { categoryRoutes } from './routes/categories';
 import { healthRoutes } from './routes/health';
+import { ruleRoutes } from './routes/rules';
 import { syncRoutes } from './routes/sync';
+import { transactionRoutes } from './routes/transactions';
 import { startSyncScheduler } from './sync/scheduler';
 import { SyncService, type SyncLogger } from './sync/sync-service';
 
@@ -51,6 +56,7 @@ export async function buildApp({
 
   const dbHandle = openDb(config.dbPath);
   runMigrations(dbHandle.db);
+  seedDefaultCategories(dbHandle.db);
 
   const syncLog: SyncLogger = {
     info: (m) => app.log.info(m),
@@ -90,11 +96,16 @@ export async function buildApp({
     dbHandle.close();
   });
 
+  registerErrorHandler(app);
+
   await app.register(
     async (api) => {
       await api.register(healthRoutes);
       await api.register(syncRoutes);
       await api.register(accountRoutes);
+      await api.register(categoryRoutes);
+      await api.register(ruleRoutes);
+      await api.register(transactionRoutes);
       // Unknown /api routes must 404 as JSON, never fall through to the SPA.
       api.setNotFoundHandler((req, reply) => {
         reply.code(404).send({ error: 'Not Found', path: req.url });

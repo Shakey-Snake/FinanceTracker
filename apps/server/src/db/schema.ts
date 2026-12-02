@@ -1,5 +1,12 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
 
 // Money is stored as integer cents everywhere to avoid floating-point drift.
 // Timestamps are ISO 8601 UTC strings. `*_on` columns are NZ-local calendar dates (YYYY-MM-DD).
@@ -9,6 +16,50 @@ const nowIso = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
+  updatedAt: text('updated_at').notNull().default(nowIso),
+});
+
+export const CATEGORY_TYPES = ['income', 'expense', 'transfer'] as const;
+
+export const categories = sqliteTable(
+  'categories',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    /** Two levels only: a parent must itself be top-level. */
+    parentId: integer('parent_id').references((): AnySQLiteColumn => categories.id, {
+      onDelete: 'restrict',
+    }),
+    type: text('type', { enum: CATEGORY_TYPES }).notNull(),
+    colour: text('colour').notNull().default('#64748b'),
+    icon: text('icon'),
+    /** Stable key for seeded categories, used by the Akahu enrichment mapping. */
+    systemKey: text('system_key').unique(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: text('created_at').notNull().default(nowIso),
+    updatedAt: text('updated_at').notNull().default(nowIso),
+  },
+  (t) => [index('categories_parent_idx').on(t.parentId)],
+);
+
+export const RULE_MATCH_FIELDS = ['description', 'merchant', 'any'] as const;
+export const RULE_MATCH_TYPES = ['contains', 'equals', 'regex'] as const;
+
+export const categoryRules = sqliteTable('category_rules', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  /** Lower runs first; the first matching active rule wins. */
+  priority: integer('priority').notNull(),
+  matchField: text('match_field', { enum: RULE_MATCH_FIELDS }).notNull(),
+  matchType: text('match_type', { enum: RULE_MATCH_TYPES }).notNull(),
+  matchValue: text('match_value').notNull(),
+  /** Optional bounds on the signed amount (cents). Spending is negative. */
+  amountMinCents: integer('amount_min_cents'),
+  amountMaxCents: integer('amount_max_cents'),
+  categoryId: integer('category_id')
+    .notNull()
+    .references(() => categories.id, { onDelete: 'cascade' }),
+  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  createdAt: text('created_at').notNull().default(nowIso),
   updatedAt: text('updated_at').notNull().default(nowIso),
 });
 
@@ -53,6 +104,15 @@ export const transactions = sqliteTable(
     akahuCategory: text('akahu_category'),
     akahuCategoryGroup: text('akahu_category_group'),
     isPending: integer('is_pending', { mode: 'boolean' }).notNull().default(false),
+    categoryId: integer('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    /**
+     * How category_id was set. 'manual' is user-owned: rules and sync never change it.
+     * 'rule' / 'akahu' are automatic and get recomputed. null = uncategorised.
+     */
+    categorySource: text('category_source', { enum: ['manual', 'rule', 'akahu'] }),
+    categoryRuleId: integer('category_rule_id').references(() => categoryRules.id, {
+      onDelete: 'set null',
+    }),
     // User-owned fields: sync never overwrites these.
     isTransfer: integer('is_transfer', { mode: 'boolean' }).notNull().default(false),
     notes: text('notes'),
@@ -64,6 +124,8 @@ export const transactions = sqliteTable(
   (t) => [
     index('transactions_account_date_idx').on(t.accountId, t.date),
     index('transactions_posted_on_idx').on(t.postedOn),
+    index('transactions_date_id_idx').on(t.date, t.id),
+    index('transactions_category_idx').on(t.categoryId),
   ],
 );
 

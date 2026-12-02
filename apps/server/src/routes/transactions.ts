@@ -1,0 +1,219 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { and, count, desc, eq, inArray, isNull, lt, or, sql, sum, type SQL } from 'drizzle-orm';
+import {
+  bulkUpdateTransactionsSchema,
+  transactionQuerySchema,
+  updateTransactionSchema,
+  type Transaction,
+  type TransactionPage,
+} from '@finance/shared';
+import { recategorise } from '../categorise/categoriser';
+import type { Db } from '../db/client';
+import { accounts, categories, transactions } from '../db/schema';
+import { badRequest, notFound, parse, parseId } from '../lib/http';
+
+const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
+
+const columns = {
+  id: transactions.id,
+  date: transactions.date,
+  postedOn: transactions.postedOn,
+  description: transactions.description,
+  merchant: transactions.merchant,
+  amountCents: transactions.amountCents,
+  balanceAfterCents: transactions.balanceAfterCents,
+  type: transactions.type,
+  isPending: transactions.isPending,
+  isTransfer: transactions.isTransfer,
+  notes: transactions.notes,
+  akahuCategory: transactions.akahuCategory,
+  accountId: transactions.accountId,
+  accountName: accounts.name,
+  categoryId: transactions.categoryId,
+  categorySource: transactions.categorySource,
+  categoryRuleId: transactions.categoryRuleId,
+};
+
+function encodeCursor(row: { date: string; id: number }): string {
+  return Buffer.from(`${row.date}|${row.id}`).toString('base64url');
+}
+
+function decodeCursor(cursor: string): { date: string; id: number } {
+  const [date, id] = Buffer.from(cursor, 'base64url').toString().split('|');
+  const n = Number(id);
+  if (!date || !Number.isInteger(n)) throw badRequest('Invalid cursor');
+  return { date, id: n };
+}
+
+function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+function getTransaction(db: Db, id: number): Transaction {
+  const row = db
+    .select(columns)
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .where(eq(transactions.id, id))
+    .get();
+  if (!row) throw notFound('Transaction');
+  return row;
+}
+
+function assertCategory(db: Db, id: number | null | undefined) {
+  if (id === null || id === undefined) return;
+  if (!db.select({ id: categories.id }).from(categories).where(eq(categories.id, id)).get()) {
+    throw badRequest('Category does not exist', 'UNKNOWN_CATEGORY');
+  }
+}
+
+/**
+ * Applies an edit to a set of transactions. A numeric categoryId is a manual choice;
+ * null releases it back to automatic categorisation.
+ */
+function applyEdit(
+  db: Db,
+  ids: number[],
+  edit: { categoryId?: number | null; notes?: string | null; isTransfer?: boolean },
+) {
+  db.transaction((tx) => {
+    const set: Partial<typeof transactions.$inferInsert> = {};
+    if (edit.notes !== undefined) set.notes = edit.notes?.trim() || null;
+    if (edit.isTransfer !== undefined) set.isTransfer = edit.isTransfer;
+    if (edit.categoryId !== undefined) {
+      Object.assign(
+        set,
+        edit.categoryId === null
+          ? { categoryId: null, categorySource: null, categoryRuleId: null }
+          : { categoryId: edit.categoryId, categorySource: 'manual', categoryRuleId: null },
+      );
+    }
+    if (Object.keys(set).length === 0) return;
+    for (let i = 0; i < ids.length; i += 500) {
+      tx.update(transactions)
+        .set({ ...set, updatedAt: now })
+        .where(inArray(transactions.id, ids.slice(i, i + 500)))
+        .run();
+    }
+    if (edit.categoryId === null) recategorise(tx as unknown as Db, { ids });
+  });
+}
+
+export const transactionRoutes: FastifyPluginAsync = async (app) => {
+  const db = () => app.dbHandle.db;
+
+  app.get('/transactions', async (req): Promise<TransactionPage> => {
+    const q = parse(transactionQuerySchema, req.query);
+    const filters: SQL[] = [];
+
+    if (q.q) {
+      const like = `%${escapeLike(q.q)}%`;
+      filters.push(
+        or(
+          sql`${transactions.description} LIKE ${like} ESCAPE '\\'`,
+          sql`${transactions.merchant} LIKE ${like} ESCAPE '\\'`,
+          sql`${transactions.notes} LIKE ${like} ESCAPE '\\'`,
+        )!,
+      );
+    }
+    if (q.accountId !== undefined) filters.push(eq(transactions.accountId, q.accountId));
+    if (q.categoryId === 'none') {
+      filters.push(isNull(transactions.categoryId));
+    } else if (q.categoryId !== undefined) {
+      // A parent includes its sub-categories.
+      const ids = db()
+        .select({ id: categories.id })
+        .from(categories)
+        .where(or(eq(categories.id, q.categoryId), eq(categories.parentId, q.categoryId)))
+        .all()
+        .map((r) => r.id);
+      filters.push(inArray(transactions.categoryId, ids.length > 0 ? ids : [-1]));
+    }
+    if (q.from) filters.push(sql`${transactions.postedOn} >= ${q.from}`);
+    if (q.to) filters.push(sql`${transactions.postedOn} <= ${q.to}`);
+    if (q.direction === 'in') filters.push(sql`${transactions.amountCents} > 0`);
+    if (q.direction === 'out') filters.push(sql`${transactions.amountCents} < 0`);
+    if (q.minAbsCents !== undefined) {
+      filters.push(sql`abs(${transactions.amountCents}) >= ${q.minAbsCents}`);
+    }
+    if (q.maxAbsCents !== undefined) {
+      filters.push(sql`abs(${transactions.amountCents}) <= ${q.maxAbsCents}`);
+    }
+    if (q.pending === 'only') filters.push(eq(transactions.isPending, true));
+    if (q.pending === 'exclude') filters.push(eq(transactions.isPending, false));
+
+    const where = filters.length > 0 ? and(...filters) : undefined;
+
+    // Keyset pagination on (date, id) descending: stable under inserts, no OFFSET scans.
+    const pageWhere = q.cursor
+      ? (() => {
+          const c = decodeCursor(q.cursor);
+          return and(
+            where,
+            or(
+              lt(transactions.date, c.date),
+              and(eq(transactions.date, c.date), lt(transactions.id, c.id)),
+            ),
+          );
+        })()
+      : where;
+
+    const rows = db()
+      .select(columns)
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(pageWhere)
+      .orderBy(desc(transactions.date), desc(transactions.id))
+      .limit(q.limit + 1)
+      .all();
+
+    const hasMore = rows.length > q.limit;
+    const items = hasMore ? rows.slice(0, q.limit) : rows;
+
+    let total: number | null = null;
+    let sumCents: number | null = null;
+    if (!q.cursor) {
+      const agg = db()
+        .select({ n: count(), s: sum(transactions.amountCents) })
+        .from(transactions)
+        .where(where)
+        .get();
+      total = agg?.n ?? 0;
+      sumCents = Number(agg?.s ?? 0);
+    }
+
+    return {
+      items,
+      nextCursor: hasMore ? encodeCursor(items[items.length - 1]!) : null,
+      total,
+      sumCents,
+    };
+  });
+
+  app.get('/transactions/:id', async (req) =>
+    getTransaction(db(), parseId((req.params as { id: string }).id)),
+  );
+
+  app.patch('/transactions/:id', async (req) => {
+    const id = parseId((req.params as { id: string }).id);
+    const edit = parse(updateTransactionSchema, req.body);
+    getTransaction(db(), id);
+    assertCategory(db(), edit.categoryId);
+    applyEdit(db(), [id], edit);
+    return getTransaction(db(), id);
+  });
+
+  app.post('/transactions/bulk', async (req) => {
+    const { ids, ...edit } = parse(bulkUpdateTransactionsSchema, req.body);
+    assertCategory(db(), edit.categoryId);
+    const unique = [...new Set(ids)];
+    const found = db()
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(inArray(transactions.id, unique))
+      .all().length;
+    if (found !== unique.length) throw badRequest('Some transactions do not exist');
+    applyEdit(db(), unique, edit);
+    return { updated: unique.length };
+  });
+};

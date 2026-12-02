@@ -7,6 +7,54 @@ export function formatCents(cents: number | null, currency = 'NZD'): string {
   return fmt.format(cents / 100);
 }
 
+/** "+$3,200.00" / "−$12.50": explicit sign for transaction lists. */
+export function formatSignedCents(cents: number): string {
+  const abs = nzd.format(Math.abs(cents) / 100);
+  return cents > 0 ? `+${abs}` : cents < 0 ? `−${abs}` : abs;
+}
+
+/** Parse a user-typed dollar amount ("12", "12.5", "$1,200.00") into cents, or null. */
+export function parseDollarsToCents(input: string): number | null {
+  const cleaned = input.replace(/[$,\s]/g, '');
+  if (cleaned === '' || !/^\d+(\.\d{0,2})?$/.test(cleaned)) return null;
+  return Math.round(Number(cleaned) * 100);
+}
+
+export function centsToDollarInput(cents: number | null): string {
+  if (cents === null) return '';
+  const abs = Math.abs(cents);
+  return abs % 100 === 0 ? String(abs / 100) : (abs / 100).toFixed(2);
+}
+
+const nzDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Pacific/Auckland',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function nzToday(now = new Date()): string {
+  return nzDay.format(now);
+}
+
+/** "Today", "Yesterday", "Mon 2 Dec", or "Mon 2 Dec 2024" for other years. */
+export function dayLabel(isoDate: string, now = new Date()): string {
+  const today = nzToday(now);
+  const yesterday = nzToday(new Date(now.getTime() - 864e5));
+  if (isoDate === today) return 'Today';
+  if (isoDate === yesterday) return 'Yesterday';
+  const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(y, m - 1, d, 12));
+  const sameYear = isoDate.slice(0, 4) === today.slice(0, 4);
+  return date.toLocaleDateString('en-NZ', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: sameYear ? undefined : 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 export function timeAgo(iso: string | null, now = Date.now()): string {
   if (!iso) return 'never';
   const secs = Math.round((now - Date.parse(iso)) / 1000);

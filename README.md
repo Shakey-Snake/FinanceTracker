@@ -4,7 +4,7 @@ A self-hosted personal finance tracker (PocketSmith-style) that pulls live ASB d
 [Akahu](https://developers.akahu.nz), runs on your PC, and works on your phone as a PWA.
 
 The full plan and the build phases are in [FINANCE_TRACKER_PLAN.md](FINANCE_TRACKER_PLAN.md).
-**Current status: Phase 1 (Akahu sync).**
+**Current status: Phase 2 (transactions, categories, rules).**
 
 ## Stack
 
@@ -12,7 +12,7 @@ TypeScript everywhere · Fastify 5 · SQLite (better-sqlite3) + Drizzle ORM · R
 Tailwind CSS 4 + shadcn/ui · TanStack Query · Zod · Vitest · ESLint + Prettier · npm workspaces.
 
 ```
-apps/server     Fastify API, DB, Akahu client + sync. Serves the built web app in production.
+apps/server     Fastify API, DB, Akahu client + sync, rules engine. Serves the built web app in production.
 apps/web        React + Vite front end
 packages/shared Zod schemas + types shared by server and web
 data/           SQLite database (gitignored)
@@ -123,6 +123,42 @@ API: `POST /api/sync` (200, or 502 with the failed log entry, or 409 when a sync
 running), `GET /api/sync/status`, `GET /api/accounts`.
 
 Money is stored as integer cents. `posted_on` holds the NZ calendar date.
+
+## Transactions, categories and rules
+
+The app has four tabs (bottom navigation): **Home**, **Transactions**, **Categories** and **Rules**.
+
+- **Transactions:** an infinite-scrolling list grouped by day.
+  - Search covers description, merchant and notes.
+  - Filters cover account, category (a parent includes its sub-categories, or choose "Uncategorised"), date range, money in or out, amount range and pending. Filters are stored in the URL, so links like `/transactions?categoryId=none` work.
+  - Tap a transaction to change its category, add notes, mark it as a transfer, or **Create rule…** from it.
+  - **Select** turns on bulk editing.
+- **Categories:** a two-level tree, seeded once with an NZ household set: Income, Housing, Utilities, Food & drink, Transport, Health, Shopping, Lifestyle, Family & education, Financial, and Transfers. You can create, rename, recolour and move categories.
+  - **Delete** leaves the category's transactions uncategorised. It's blocked while the category has sub-categories.
+  - **Merge** moves transactions, rules and sub-categories into another category, then deletes the source.
+- **Rules:** "if description / merchant / either contains / is exactly / matches regex X, optionally only money in or out within an amount range, then category Y".
+  - Rules run top to bottom and the first match wins. Reorder them with the arrows.
+  - The editor shows a live preview of what a rule matches.
+  - **Apply rules to existing transactions** shows a dry-run list of every change before you confirm.
+
+How a transaction gets its category (`category_source`):
+
+1. **manual**: you picked it. Nothing automatic ever changes it. Choosing "Automatic" in the
+   edit sheet hands it back to rules.
+2. **rule**: the first matching active rule.
+3. **akahu**: otherwise, Akahu's own merchant enrichment, mapped onto the seeded categories by
+   their stable `system_key` (see `apps/server/src/categorise/akahu-map.ts`).
+4. Otherwise it's uncategorised.
+
+New and changed transactions are categorised during each sync. Creating or editing a rule doesn't
+change existing transactions until you apply rules. Deleting a rule re-categorises the
+transactions it had matched.
+
+API: `GET/PATCH /api/transactions[/:id]` (cursor-paginated, filterable),
+`POST /api/transactions/bulk`, `GET/POST/PATCH/DELETE /api/categories[/:id]`,
+`POST /api/categories/:id/merge`, `GET/POST/PATCH/DELETE /api/rules[/:id]`,
+`POST /api/rules/reorder`, `POST /api/rules/preview`, `POST /api/rules/apply` (`dryRun` defaults to
+true).
 
 ## Database changes
 

@@ -6,6 +6,7 @@ import type { AkahuAccount, AkahuPendingTransaction, AkahuTransaction } from '..
 import type { Db } from '../db/client';
 import { accounts, balanceSnapshots, syncLog, transactions } from '../db/schema';
 import { getSetting, setSetting } from '../db/settings';
+import { recategorise } from '../categorise/categoriser';
 import { DAY_MS, nzDate, toIso } from '../lib/dates';
 import { toCents, toCentsOrNull } from '../lib/money';
 
@@ -269,7 +270,8 @@ export class SyncService {
     if (syncedAccountIds.length === 0) return counts;
 
     // 2. Settled transactions: upsert by Akahu _id. User-owned fields (notes, is_transfer,
-    //    and later category) are never touched here.
+    //    category) are never touched here; categorisation runs in step 5.
+    const touched: number[] = [];
     const seen = new Set<string>();
     for (const t of input.settled) {
       const accountId = accountIds.get(t._account);
@@ -301,15 +303,19 @@ export class SyncService {
         .get();
 
       if (!existing) {
-        db.insert(transactions)
+        const inserted = db
+          .insert(transactions)
           .values({ akahuId: t._id, ...values })
-          .run();
+          .returning({ id: transactions.id })
+          .get();
+        touched.push(inserted.id);
         counts.added++;
       } else if (existing.rawJson !== rawJson) {
         db.update(transactions)
           .set({ ...values, updatedAt: syncedAtIso })
           .where(eq(transactions.id, existing.id))
           .run();
+        touched.push(existing.id);
         counts.updated++;
       }
     }
@@ -358,7 +364,8 @@ export class SyncService {
       occurrences.set(base, n + 1);
       const akahuId = `pending:${createHash('sha256').update(`${base}|${n}`).digest('hex').slice(0, 32)}`;
 
-      db.insert(transactions)
+      const insertedPending = db
+        .insert(transactions)
         .values({
           akahuId,
           accountId,
@@ -371,9 +378,14 @@ export class SyncService {
           akahuUpdatedAt: p.updated_at ?? null,
           rawJson: JSON.stringify(p),
         })
-        .run();
+        .returning({ id: transactions.id })
+        .get();
+      touched.push(insertedPending.id);
       counts.pending++;
     }
+
+    // 5. Auto-categorise new/changed rows (rules, then Akahu mapping). Manual choices are kept.
+    if (touched.length > 0) recategorise(db, { ids: touched });
 
     return counts;
   }

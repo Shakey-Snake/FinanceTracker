@@ -1,25 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import App from './App';
-
-function renderApp() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
-}
-
-const health = {
-  status: 'ok',
-  version: '0.1.0',
-  uptimeSeconds: 12,
-  database: 'ok',
-  akahuConfigured: true,
-  time: '2026-12-02T01:00:00.000Z',
-};
+import { baseRoutes, mockApi, renderAt } from './test/mock-api';
 
 const entry = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
@@ -65,50 +46,25 @@ const accountBody = {
   transactionCount: 42,
 };
 
-type Routes = Record<string, () => { status?: number; body: unknown }>;
-
-function mockApi(routes: Routes) {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const key = `${init?.method ?? 'GET'} ${String(input)}`;
-    const handler = routes[key];
-    if (!handler) return new Response('{}', { status: 404 });
-    const { status = 200, body } = handler();
-    return new Response(JSON.stringify(body), {
-      status,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  });
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
-
 afterEach(() => vi.unstubAllGlobals());
 
-describe('App', () => {
+describe('Home', () => {
   it('shows server health from the API', async () => {
-    mockApi({
-      'GET /api/health': () => ({ body: health }),
-      'GET /api/sync/status': () => ({ body: statusBody() }),
-      'GET /api/accounts': () => ({ body: [] }),
-    });
-    renderApp();
+    mockApi(baseRoutes());
+    renderAt('/');
     expect(await screen.findByText('configured')).toBeInTheDocument();
     expect(screen.getAllByText('ok')).toHaveLength(2);
   });
 
   it('shows an error when the server is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    renderApp();
+    renderAt('/');
     expect(await screen.findByText(/can’t reach the server/i)).toBeInTheDocument();
   });
 
   it('lists accounts with balances and net position', async () => {
-    mockApi({
-      'GET /api/health': () => ({ body: health }),
-      'GET /api/sync/status': () => ({ body: statusBody() }),
-      'GET /api/accounts': () => ({ body: [accountBody] }),
-    });
-    renderApp();
+    mockApi({ ...baseRoutes(), 'GET /accounts': () => [accountBody] });
+    renderAt('/');
     expect(await screen.findByText('Everyday')).toBeInTheDocument();
     expect(screen.getByText('ASB · 42 transactions')).toBeInTheDocument();
     expect(screen.getByText(/Net position \$1,234\.56/)).toBeInTheDocument();
@@ -116,55 +72,64 @@ describe('App', () => {
 
   it('runs a sync when "Sync now" is pressed and shows the result', async () => {
     let synced = false;
-    const fetchMock = mockApi({
-      'GET /api/health': () => ({ body: health }),
-      'GET /api/sync/status': () => ({
-        body: statusBody(synced ? { recent: [entry()], lastSuccessAt: entry().finishedAt } : {}),
-      }),
-      'GET /api/accounts': () => ({ body: synced ? [accountBody] : [] }),
-      'POST /api/sync': () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /sync/status': () =>
+        statusBody(synced ? { recent: [entry()], lastSuccessAt: entry().finishedAt } : {}),
+      'GET /accounts': () => (synced ? [accountBody] : []),
+      'POST /sync': () => {
         synced = true;
-        return { body: entry() };
+        return entry();
       },
     });
-    renderApp();
+    renderAt('/');
 
     const button = await screen.findByRole('button', { name: /sync now/i });
-    await waitFor(() => expect(button).toBeEnabled()); // enabled once status has loaded
+    await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     expect(
       await screen.findByText(/Backfill .*: 42 new, 0 updated, 0 removed, 2 pending/),
     ).toBeInTheDocument();
     expect(await screen.findByText('Everyday')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/sync',
-      expect.objectContaining({ method: 'POST' }),
-    );
+    expect(api.find('POST', '/sync')).toHaveLength(1);
   });
 
   it('shows a reconnect banner after an Akahu auth failure', async () => {
     mockApi({
-      'GET /api/health': () => ({ body: health }),
-      'GET /api/sync/status': () => ({
-        body: statusBody({
+      ...baseRoutes(),
+      'GET /sync/status': () =>
+        statusBody({
           needsReconnect: true,
           recent: [entry({ status: 'error', errorCode: 'AKAHU_AUTH', error: 'Unauthorized' })],
         }),
-      }),
-      'GET /api/accounts': () => ({ body: [] }),
     });
-    renderApp();
+    renderAt('/');
     expect(await screen.findByRole('alert')).toHaveTextContent(/reconnect asb/i);
   });
 
   it('disables sync when Akahu is not configured', async () => {
     mockApi({
-      'GET /api/health': () => ({ body: { ...health, akahuConfigured: false } }),
-      'GET /api/sync/status': () => ({ body: statusBody({ configured: false, schedule: null }) }),
-      'GET /api/accounts': () => ({ body: [] }),
+      ...baseRoutes(),
+      'GET /sync/status': () => statusBody({ configured: false, schedule: null }),
     });
-    renderApp();
+    renderAt('/');
     expect(await screen.findByText(/add your akahu tokens/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sync now/i })).toBeDisabled();
+  });
+});
+
+describe('navigation', () => {
+  it('has a bottom nav that switches pages', async () => {
+    mockApi(baseRoutes());
+    renderAt('/');
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(nav).toHaveTextContent(/Home.*Transactions.*Categories.*Rules/);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Categories' }));
+    expect(await screen.findByRole('heading', { name: 'Categories' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Categories' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 });
