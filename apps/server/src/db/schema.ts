@@ -159,6 +159,35 @@ export const transactionTags = sqliteTable(
   ],
 );
 
+export const BUDGET_PERIODS = ['monthly'] as const;
+
+export const budgets = sqliteTable('budgets', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  /** One budget per category. A parent's budget covers its sub-categories too. */
+  categoryId: integer('category_id')
+    .notNull()
+    .unique()
+    .references(() => categories.id, { onDelete: 'cascade' }),
+  period: text('period', { enum: BUDGET_PERIODS }).notNull().default('monthly'),
+  /** Positive amount allowed per period. */
+  amountCents: integer('amount_cents').notNull(),
+  /** Carry unspent (or overspent) amounts into the next period. */
+  rollover: integer('rollover', { mode: 'boolean' }).notNull().default(false),
+  /** First period (YYYY-MM) the budget applies to; rollover accumulates from here. */
+  startMonth: text('start_month').notNull(),
+  createdAt: text('created_at').notNull().default(nowIso),
+  updatedAt: text('updated_at').notNull().default(nowIso),
+});
+
+export const sessions = sqliteTable('sessions', {
+  /** HMAC-SHA256 of the cookie token; the raw token is never stored. */
+  id: text('id').primaryKey(),
+  createdAt: text('created_at').notNull(),
+  lastSeenAt: text('last_seen_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  userAgent: text('user_agent'),
+});
+
 export const balanceSnapshots = sqliteTable(
   'balance_snapshots',
   {

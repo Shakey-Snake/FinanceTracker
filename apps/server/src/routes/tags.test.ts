@@ -20,6 +20,7 @@ beforeEach(async () => {
   ];
   fake.state.pending = [pendingTxn('acc_1', recent(0), -5, 'CAFE')];
   app = await buildApp({
+    requireAuth: false,
     config: loadConfig({ NODE_ENV: 'test', DB_PATH: ':memory:' }),
     akahuClient: fake.client(),
   });

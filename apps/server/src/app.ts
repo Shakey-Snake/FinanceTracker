@@ -1,13 +1,16 @@
 import fs from 'node:fs';
 import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import { AkahuClient } from './akahu/client';
+import { registerAuth } from './auth/plugin';
 import type { AppConfig } from './config';
 import { openDb, runMigrations, type DbHandle } from './db/client';
 import { webDistDir } from './paths';
 import { seedDefaultCategories } from './categorise/seed';
 import { registerErrorHandler } from './lib/http';
 import { accountRoutes } from './routes/accounts';
+import { budgetRoutes } from './routes/budgets';
 import { categoryRoutes } from './routes/categories';
 import { healthRoutes } from './routes/health';
 import { ruleRoutes } from './routes/rules';
@@ -36,6 +39,8 @@ export interface BuildAppOptions {
   startScheduler?: boolean;
   /** Override the Akahu client (tests). */
   akahuClient?: AkahuClient;
+  /** Require a signed-in session (and the CSRF header) on /api. Tests may turn this off. */
+  requireAuth?: boolean;
 }
 
 export async function buildApp({
@@ -44,8 +49,12 @@ export async function buildApp({
   logger = config.env !== 'test',
   startScheduler = config.env !== 'test',
   akahuClient,
+  requireAuth = true,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
+    // `tailscale serve` (or any local reverse proxy) connects from loopback; trust its
+    // X-Forwarded-* headers so we know when the browser is on HTTPS.
+    trustProxy: '127.0.0.1,::1',
     logger: logger
       ? {
           level: config.env === 'production' ? 'info' : 'debug',
@@ -99,6 +108,30 @@ export async function buildApp({
 
   registerErrorHandler(app);
 
+  await app.register(fastifyHelmet, {
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        // Category/tag colours are applied via inline style attributes.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        manifestSrc: ["'self'"],
+        workerSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    // Served over plain http on localhost; HSTS only matters behind HTTPS and is set there.
+    strictTransportSecurity: false,
+  });
+
+  await registerAuth(app, { requireAuth });
+
   await app.register(
     async (api) => {
       await api.register(healthRoutes);
@@ -108,6 +141,7 @@ export async function buildApp({
       await api.register(ruleRoutes);
       await api.register(transactionRoutes);
       await api.register(tagRoutes);
+      await api.register(budgetRoutes);
       // Unknown /api routes must 404 as JSON, never fall through to the SPA.
       api.setNotFoundHandler((req, reply) => {
         reply.code(404).send({ error: 'Not Found', path: req.url });
@@ -120,7 +154,20 @@ export async function buildApp({
     if (!fs.existsSync(webDistDir)) {
       app.log.warn(`Web build not found at ${webDistDir}. Run "npm run build" first.`);
     } else {
-      await app.register(fastifyStatic, { root: webDistDir, wildcard: false });
+      await app.register(fastifyStatic, {
+        root: webDistDir,
+        wildcard: false,
+        // We set Cache-Control ourselves below; the plugin's default would override it.
+        cacheControl: false,
+        setHeaders: (res, filePath) => {
+          // Hashed build assets never change; the shell and service worker must always revalidate.
+          if (/[\\/]assets[\\/]/.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      });
       // SPA fallback: any non-API GET returns index.html so client routing works.
       app.setNotFoundHandler((req, reply) => {
         if (req.method === 'GET' && !req.url.startsWith('/api')) {

@@ -4,7 +4,7 @@ A self-hosted personal finance tracker (PocketSmith-style) that pulls live ASB d
 [Akahu](https://developers.akahu.nz), runs on your PC, and works on your phone as a PWA.
 
 The full plan and the build phases are in [FINANCE_TRACKER_PLAN.md](FINANCE_TRACKER_PLAN.md).
-**Current status: Phase 2 (transactions, categories, rules).**
+**Current status: Phase 3 (budgets, dashboard, PIN sign-in, installable phone app).**
 
 ## Stack
 
@@ -45,8 +45,30 @@ Then edit `.env`:
 - `AKAHU_APP_TOKEN` / `AKAHU_USER_TOKEN`: from your Akahu personal app at my.akahu.nz. Sync is
   disabled until both are set (restart the server after editing `.env`).
 
+Then set the PIN you'll use to unlock the app (6–12 digits, typed hidden):
+
+```powershell
+npm run set-pin
+```
+
+Run it again any time to change the PIN; that signs out every device.
+
 The database file (`data/finance.db`) is created and migrated automatically when the server first
 starts.
+
+## Try it with demo data
+
+Want to look around before connecting your bank? This runs the built app against a fake Akahu
+API with about 7 months of made-up NZ transactions, a few budgets and some rules:
+
+```powershell
+npm run demo
+```
+
+Open http://localhost:3001 and unlock with `DEMO_PIN` from
+[scripts/demo/demo.env](scripts/demo/demo.env). The demo uses its own `data/demo.db`, so your
+real data and `.env` are never touched. To start the demo fresh, stop it, delete
+`data/demo.db*`, and run it again.
 
 ## Development
 
@@ -74,8 +96,87 @@ This opens http://localhost:3000. Fastify serves both `/api/*` and the built Rea
 other path falls back to `index.html` for client-side routing. `npm start` sets
 `NODE_ENV=production` and refuses to start without a real `SESSION_SECRET`.
 
-By default the server only listens on `127.0.0.1`. Phase 3 covers phone access through
-`tailscale serve` and starting on boot with pm2.
+By default the server only listens on `127.0.0.1`. To use it from your phone, see below.
+
+## Use it on your phone (Tailscale)
+
+Phones only treat a site as a secure, installable app over **HTTPS**, and a home LAN address
+like `http://192.168.x.x` doesn't count. [Tailscale](https://tailscale.com) gives the PC a private
+HTTPS address that works at home and when you're out, and only your own devices can reach it.
+
+1. Install Tailscale on the PC and on your phone, and sign in to both with the same account.
+2. In the Tailscale admin console, under **DNS**, turn on **MagicDNS** and **HTTPS Certificates**.
+3. With the app running (`npm start`), run this on the PC:
+
+   ```powershell
+   tailscale serve --bg 3000
+   ```
+
+   It prints your app's address, e.g. `https://your-pc.your-tailnet.ts.net`. `--bg` keeps
+   serving after a reboot. Check it with `tailscale serve status`, and stop it with
+   `tailscale serve --https=443 off`.
+
+4. On the phone, open that address and unlock with your PIN.
+   - **iPhone (Safari):** Share → **Add to Home Screen**.
+   - **Android (Chrome):** ⋮ → **Install app**.
+
+Keep `HOST=127.0.0.1`: `tailscale serve` connects to the app from the PC itself, so the app
+never needs to listen on your network. The server trusts `X-Forwarded-Proto` only from loopback,
+which lets it mark the session cookie `Secure` behind Tailscale.
+
+Don't use `tailscale funnel`: it would put the app on the public internet.
+
+## Start automatically when the PC boots
+
+The phone can only sync while the PC is on and the app is running. Also turn off sleep when
+plugged in (Settings → System → Power).
+
+**Option A: pm2** (restarts the app if it crashes)
+
+```powershell
+npm install -g pm2 pm2-windows-startup
+```
+
+```powershell
+npm run build
+```
+
+```powershell
+pm2 start npm --name finance-tracker --cwd C:\dev\finance-tracker -- start
+```
+
+```powershell
+pm2 save
+```
+
+```powershell
+pm2-startup install
+```
+
+Useful commands: `pm2 status`, `pm2 logs finance-tracker`, `pm2 restart finance-tracker` (after
+`npm run build`).
+
+**Option B: Task Scheduler** (nothing extra to install). Create a task that runs **At log on**
+with the action `cmd.exe`, arguments `/c npm start`, and start-in folder
+`C:\dev\finance-tracker`. Tick "Run whether user is logged on or not" if you want it before you
+log in.
+
+## Security
+
+- **PIN:** stored as a salted scrypt hash, and set only from the PC with `npm run set-pin`.
+  After 5 wrong attempts, sign-in locks for 1 minute, then 2, 4 and so on, up to 1 hour.
+- **Sessions:** a random token in an `HttpOnly`, `SameSite=Strict` cookie (plus `Secure` over
+  HTTPS). The database stores only an HMAC of the token, keyed by `SESSION_SECRET`. A session
+  expires after 30 days unused, and you re-enter the PIN at least every 90 days. **Lock** on the
+  Home screen signs the device out and clears its offline copy.
+- **Every `/api` route needs a session** except `/api/health` and the sign-in routes.
+- **CSRF:** every request that changes data must send the `x-requested-with: finance-tracker`
+  header and a matching `Origin` header.
+- **Security headers:** helmet sets them, with a strict Content-Security-Policy (`default-src
+'self'`).
+- **Offline:** the service worker keeps a read-only copy of recent data, such as balances,
+  budgets and the first page of transactions, so the app opens when the PC is off. Changes never
+  queue offline.
 
 ## Scripts (run from repo root)
 
@@ -91,6 +192,9 @@ By default the server only listens on `127.0.0.1`. Phase 3 covers phone access t
 | `npm run db:generate`                     | Create a new Drizzle migration from `apps/server/src/db/schema.ts` |
 | `npm run db:migrate`                      | Apply migrations manually (the server also does it at startup)     |
 | `npm run sync` (`-- --refresh`)           | Run one Akahu sync from the command line                           |
+| `npm run set-pin`                         | Set or change the unlock PIN (signs out all devices)               |
+| `npm run demo`                            | Build, then run with fake Akahu data on http://localhost:3001      |
+| `npm run icons`                           | Regenerate the app icons in `apps/web/public/icons`                |
 
 ## Akahu sync
 
@@ -166,6 +270,22 @@ API: `GET/PATCH /api/transactions[/:id]` (cursor-paginated, filterable),
 `POST /api/categories/:id/merge`, `GET/POST/PATCH/DELETE /api/rules[/:id]`,
 `POST /api/rules/reorder`, `POST /api/rules/preview`, `POST /api/rules/apply` (`dryRun` defaults to
 true).
+
+## Budgets and the dashboard
+
+- **Budgets tab:**
+  - One monthly budget per expense category. A parent category's budget includes its
+    sub-categories.
+  - Progress bars turn amber at 85% and red when you're over. The thin line marks how far
+    through the month you are.
+  - **Roll over** carries unspent money into the next month, and overspending reduces it.
+  - Use the arrows to look at other months.
+- **How spending is counted:** refunds offset spending within the same category, so it's net
+  spending. Transfers (marked, or in a Transfer-type category) never count. In the uncategorised
+  bucket, only money out counts.
+- **Home:** this month's spending and income, overall budget progress, the 3 budgets closest to
+  their limit, a link to uncategorised transactions, recent transactions, balances and sync
+  status.
 
 ## Database changes
 

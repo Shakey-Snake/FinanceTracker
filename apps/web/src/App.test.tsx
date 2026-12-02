@@ -52,8 +52,9 @@ describe('Home', () => {
   it('shows server health from the API', async () => {
     mockApi(baseRoutes());
     renderAt('/');
-    expect(await screen.findByText('configured')).toBeInTheDocument();
-    expect(screen.getAllByText('ok')).toHaveLength(2);
+    expect(
+      await screen.findByText(/Server ok · database ok · Akahu configured/),
+    ).toBeInTheDocument();
   });
 
   it('shows an error when the server is unreachable', async () => {
@@ -122,8 +123,8 @@ describe('navigation', () => {
   it('has a bottom nav that switches pages', async () => {
     mockApi(baseRoutes());
     renderAt('/');
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(nav).toHaveTextContent(/Home.*Transactions.*Categories.*Rules/);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    expect(nav).toHaveTextContent(/Home.*Transactions.*Budgets.*Categories.*Rules/);
 
     fireEvent.click(screen.getByRole('link', { name: 'Categories' }));
     expect(await screen.findByRole('heading', { name: 'Categories' })).toBeInTheDocument();

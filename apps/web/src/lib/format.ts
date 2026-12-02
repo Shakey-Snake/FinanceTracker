@@ -65,3 +65,25 @@ export function timeAgo(iso: string | null, now = Date.now()): string {
   if (hours < 48) return `${hours} h ago`;
   return `${Math.round(hours / 24)} days ago`;
 }
+
+/** "2026-12" → "December 2026" (or "December" in the current year when `short`). */
+export function monthLabel(month: string, short = false): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const d = new Date(Date.UTC(y, m - 1, 15));
+  const sameYear = month.slice(0, 4) === nzToday().slice(0, 4);
+  return d.toLocaleDateString('en-NZ', {
+    month: 'long',
+    year: short && sameYear ? undefined : 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+export function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function thisMonth(now = new Date()): string {
+  return nzToday(now).slice(0, 7);
+}

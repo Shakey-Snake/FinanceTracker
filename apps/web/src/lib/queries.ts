@@ -8,6 +8,9 @@ export const keys = {
   categories: ['categories'] as const,
   rules: ['rules'] as const,
   tags: ['tags'] as const,
+  budgets: ['budgets'] as const,
+  dashboard: ['dashboard'] as const,
+  auth: ['auth'] as const,
   transactions: ['transactions'] as const,
   syncStatus: ['sync-status'] as const,
 };
@@ -19,6 +22,8 @@ export function invalidateCategorisation(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: keys.categories }),
     qc.invalidateQueries({ queryKey: keys.rules }),
     qc.invalidateQueries({ queryKey: keys.tags }),
+    qc.invalidateQueries({ queryKey: keys.budgets }),
+    qc.invalidateQueries({ queryKey: keys.dashboard }),
   ]);
 }
 

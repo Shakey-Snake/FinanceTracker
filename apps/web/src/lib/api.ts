@@ -1,6 +1,12 @@
 import {
+  CSRF_HEADER,
+  CSRF_VALUE,
   accountSchema,
   applyRulesResultSchema,
+  authStatusSchema,
+  budgetMonthSchema,
+  budgetStatusSchema,
+  dashboardSchema,
   categorySchema,
   healthResponseSchema,
   ruleSchema,
@@ -12,6 +18,12 @@ import {
   transactionSchema,
   type Account,
   type ApplyRulesResult,
+  type AuthStatus,
+  type BudgetInput,
+  type BudgetMonth,
+  type BudgetStatus,
+  type BudgetUpdate,
+  type Dashboard,
   type BulkUpdateTransactions,
   type Category,
   type CreateCategory,
@@ -43,13 +55,20 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when the server says the session is gone, so the app can show the PIN screen. */
+export const AUTH_REQUIRED_EVENT = 'finance:auth-required';
+
 async function request(path: string, init?: RequestInit): Promise<unknown> {
   const res = await fetch(`/api${path}`, {
     credentials: 'same-origin',
     ...init,
-    headers: { Accept: 'application/json', ...init?.headers },
+    // The CSRF header goes on every call; the server requires it on anything that changes data.
+    headers: { Accept: 'application/json', [CSRF_HEADER]: CSRF_VALUE, ...init?.headers },
   });
   const body: unknown = await res.json().catch(() => undefined);
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+  }
   if (!res.ok) {
     const msg =
       (body as { error?: string } | undefined)?.error ?? `${res.status} ${res.statusText}`;
@@ -76,6 +95,29 @@ function queryString(params: Record<string, string | number | undefined | null>)
 }
 
 export const api = {
+  // Auth
+  authStatus: async (): Promise<AuthStatus> =>
+    authStatusSchema.parse(await request('/auth/status')),
+  login: async (pin: string) => {
+    await send('POST', '/auth/login', { pin });
+  },
+  logout: async () => {
+    await send('POST', '/auth/logout');
+  },
+
+  // Dashboard & budgets
+  dashboard: async (month?: string): Promise<Dashboard> =>
+    dashboardSchema.parse(await request(`/dashboard${queryString({ month })}`)),
+  budgets: async (month?: string): Promise<BudgetMonth> =>
+    budgetMonthSchema.parse(await request(`/budgets${queryString({ month })}`)),
+  createBudget: async (body: BudgetInput): Promise<BudgetStatus> =>
+    budgetStatusSchema.parse(await send('POST', '/budgets', body)),
+  updateBudget: async (id: number, body: BudgetUpdate): Promise<BudgetStatus> =>
+    budgetStatusSchema.parse(await send('PATCH', `/budgets/${id}`, body)),
+  deleteBudget: async (id: number) => {
+    await send('DELETE', `/budgets/${id}`);
+  },
+
   health: async (): Promise<HealthResponse> => healthResponseSchema.parse(await request('/health')),
 
   syncStatus: async (): Promise<SyncStatus> =>

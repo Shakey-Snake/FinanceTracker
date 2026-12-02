@@ -17,13 +17,13 @@ async function appWithFake() {
   const fake = new FakeAkahu();
   fake.state.accounts = [account('acc_1')];
   fake.state.transactions = [txn('t1', 'acc_1', '2026-11-28T11:00:00.000Z', -20)];
-  app = await buildApp({ config: config(), akahuClient: fake.client() });
+  app = await buildApp({ requireAuth: false, config: config(), akahuClient: fake.client() });
   return fake;
 }
 
 describe('POST /api/sync', () => {
   it('returns 503 when Akahu is not configured', async () => {
-    app = await buildApp({ config: config() });
+    app = await buildApp({ requireAuth: false, config: config() });
     const res = await app.inject({ method: 'POST', url: '/api/sync' });
     expect(res.statusCode).toBe(503);
     expect(res.json().code).toBe('NOT_CONFIGURED');
@@ -79,7 +79,7 @@ describe('POST /api/sync', () => {
 
 describe('GET /api/sync/status', () => {
   it('reports configuration and schedule', async () => {
-    app = await buildApp({ config: config() });
+    app = await buildApp({ requireAuth: false, config: config() });
     const status = syncStatusSchema.parse(
       (await app.inject({ method: 'GET', url: '/api/sync/status' })).json(),
     );

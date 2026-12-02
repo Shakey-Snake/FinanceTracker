@@ -16,7 +16,7 @@ const testConfig = (extra: Record<string, string> = {}) =>
 
 describe('GET /api/health', () => {
   it('returns a valid health payload', async () => {
-    app = await buildApp({ config: testConfig() });
+    app = await buildApp({ requireAuth: false, config: testConfig() });
     const res = await app.inject({ method: 'GET', url: '/api/health' });
 
     expect(res.statusCode).toBe(200);
@@ -28,6 +28,7 @@ describe('GET /api/health', () => {
 
   it('reports Akahu as configured when real-looking tokens are set', async () => {
     app = await buildApp({
+      requireAuth: false,
       config: testConfig({ AKAHU_APP_TOKEN: 'app_tok_123', AKAHU_USER_TOKEN: 'user_tok_456' }),
     });
     const res = await app.inject({ method: 'GET', url: '/api/health' });
@@ -37,7 +38,7 @@ describe('GET /api/health', () => {
 
 describe('unknown routes', () => {
   it('returns JSON 404 for unknown /api paths', async () => {
-    app = await buildApp({ config: testConfig() });
+    app = await buildApp({ requireAuth: false, config: testConfig() });
     const res = await app.inject({ method: 'GET', url: '/api/nope' });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toMatchObject({ error: 'Not Found' });

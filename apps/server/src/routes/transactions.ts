@@ -6,6 +6,7 @@ import {
   updateTransactionSchema,
   type Transaction,
   type TransactionPage,
+  type TransactionQuery,
 } from '@finance/shared';
 import { recategorise } from '../categorise/categoriser';
 import type { Db } from '../db/client';
@@ -160,101 +161,106 @@ function applyEdit(
   });
 }
 
+/** The filtered, keyset-paginated transaction list (also used by the dashboard). */
+export function listTransactions(db: Db, query: TransactionQuery): TransactionPage {
+  const q = parse(transactionQuerySchema, query);
+  const filters: SQL[] = [];
+
+  if (q.q) {
+    const like = `%${escapeLike(q.q)}%`;
+    filters.push(
+      or(
+        sql`${transactions.description} LIKE ${like} ESCAPE '\\'`,
+        sql`${transactions.merchant} LIKE ${like} ESCAPE '\\'`,
+        sql`${transactions.notes} LIKE ${like} ESCAPE '\\'`,
+      )!,
+    );
+  }
+  if (q.accountId !== undefined) filters.push(eq(transactions.accountId, q.accountId));
+  if (q.categoryId === 'none') {
+    filters.push(isNull(transactions.categoryId));
+  } else if (q.categoryId !== undefined) {
+    // A parent includes its sub-categories.
+    const ids = db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(or(eq(categories.id, q.categoryId), eq(categories.parentId, q.categoryId)))
+      .all()
+      .map((r) => r.id);
+    filters.push(inArray(transactions.categoryId, ids.length > 0 ? ids : [-1]));
+  }
+  if (q.from) filters.push(sql`${transactions.postedOn} >= ${q.from}`);
+  if (q.to) filters.push(sql`${transactions.postedOn} <= ${q.to}`);
+  if (q.direction === 'in') filters.push(sql`${transactions.amountCents} > 0`);
+  if (q.direction === 'out') filters.push(sql`${transactions.amountCents} < 0`);
+  if (q.minAbsCents !== undefined) {
+    filters.push(sql`abs(${transactions.amountCents}) >= ${q.minAbsCents}`);
+  }
+  if (q.maxAbsCents !== undefined) {
+    filters.push(sql`abs(${transactions.amountCents}) <= ${q.maxAbsCents}`);
+  }
+  if (q.pending === 'only') filters.push(eq(transactions.isPending, true));
+  if (q.pending === 'exclude') filters.push(eq(transactions.isPending, false));
+  if (q.tagId !== undefined) {
+    filters.push(
+      sql`EXISTS (SELECT 1 FROM ${transactionTags} WHERE ${transactionTags.transactionId} = ${transactions.id} AND ${transactionTags.tagId} = ${q.tagId})`,
+    );
+  }
+
+  const where = filters.length > 0 ? and(...filters) : undefined;
+
+  // Keyset pagination on (date, id) descending: stable under inserts, no OFFSET scans.
+  const pageWhere = q.cursor
+    ? (() => {
+        const c = decodeCursor(q.cursor);
+        return and(
+          where,
+          or(
+            lt(transactions.date, c.date),
+            and(eq(transactions.date, c.date), lt(transactions.id, c.id)),
+          ),
+        );
+      })()
+    : where;
+
+  const rows = db
+    .select(columns)
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .where(pageWhere)
+    .orderBy(desc(transactions.date), desc(transactions.id))
+    .limit(q.limit + 1)
+    .all();
+
+  const hasMore = rows.length > q.limit;
+  const items = withTags(db, hasMore ? rows.slice(0, q.limit) : rows);
+
+  let total: number | null = null;
+  let sumCents: number | null = null;
+  if (!q.cursor) {
+    const agg = db
+      .select({ n: count(), s: sum(transactions.amountCents) })
+      .from(transactions)
+      .where(where)
+      .get();
+    total = agg?.n ?? 0;
+    sumCents = Number(agg?.s ?? 0);
+  }
+
+  return {
+    items,
+    nextCursor: hasMore ? encodeCursor(items[items.length - 1]!) : null,
+    total,
+    sumCents,
+  };
+}
+
 export const transactionRoutes: FastifyPluginAsync = async (app) => {
   const db = () => app.dbHandle.db;
 
-  app.get('/transactions', async (req): Promise<TransactionPage> => {
-    const q = parse(transactionQuerySchema, req.query);
-    const filters: SQL[] = [];
-
-    if (q.q) {
-      const like = `%${escapeLike(q.q)}%`;
-      filters.push(
-        or(
-          sql`${transactions.description} LIKE ${like} ESCAPE '\\'`,
-          sql`${transactions.merchant} LIKE ${like} ESCAPE '\\'`,
-          sql`${transactions.notes} LIKE ${like} ESCAPE '\\'`,
-        )!,
-      );
-    }
-    if (q.accountId !== undefined) filters.push(eq(transactions.accountId, q.accountId));
-    if (q.categoryId === 'none') {
-      filters.push(isNull(transactions.categoryId));
-    } else if (q.categoryId !== undefined) {
-      // A parent includes its sub-categories.
-      const ids = db()
-        .select({ id: categories.id })
-        .from(categories)
-        .where(or(eq(categories.id, q.categoryId), eq(categories.parentId, q.categoryId)))
-        .all()
-        .map((r) => r.id);
-      filters.push(inArray(transactions.categoryId, ids.length > 0 ? ids : [-1]));
-    }
-    if (q.from) filters.push(sql`${transactions.postedOn} >= ${q.from}`);
-    if (q.to) filters.push(sql`${transactions.postedOn} <= ${q.to}`);
-    if (q.direction === 'in') filters.push(sql`${transactions.amountCents} > 0`);
-    if (q.direction === 'out') filters.push(sql`${transactions.amountCents} < 0`);
-    if (q.minAbsCents !== undefined) {
-      filters.push(sql`abs(${transactions.amountCents}) >= ${q.minAbsCents}`);
-    }
-    if (q.maxAbsCents !== undefined) {
-      filters.push(sql`abs(${transactions.amountCents}) <= ${q.maxAbsCents}`);
-    }
-    if (q.pending === 'only') filters.push(eq(transactions.isPending, true));
-    if (q.pending === 'exclude') filters.push(eq(transactions.isPending, false));
-    if (q.tagId !== undefined) {
-      filters.push(
-        sql`EXISTS (SELECT 1 FROM ${transactionTags} WHERE ${transactionTags.transactionId} = ${transactions.id} AND ${transactionTags.tagId} = ${q.tagId})`,
-      );
-    }
-
-    const where = filters.length > 0 ? and(...filters) : undefined;
-
-    // Keyset pagination on (date, id) descending: stable under inserts, no OFFSET scans.
-    const pageWhere = q.cursor
-      ? (() => {
-          const c = decodeCursor(q.cursor);
-          return and(
-            where,
-            or(
-              lt(transactions.date, c.date),
-              and(eq(transactions.date, c.date), lt(transactions.id, c.id)),
-            ),
-          );
-        })()
-      : where;
-
-    const rows = db()
-      .select(columns)
-      .from(transactions)
-      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-      .where(pageWhere)
-      .orderBy(desc(transactions.date), desc(transactions.id))
-      .limit(q.limit + 1)
-      .all();
-
-    const hasMore = rows.length > q.limit;
-    const items = withTags(db(), hasMore ? rows.slice(0, q.limit) : rows);
-
-    let total: number | null = null;
-    let sumCents: number | null = null;
-    if (!q.cursor) {
-      const agg = db()
-        .select({ n: count(), s: sum(transactions.amountCents) })
-        .from(transactions)
-        .where(where)
-        .get();
-      total = agg?.n ?? 0;
-      sumCents = Number(agg?.s ?? 0);
-    }
-
-    return {
-      items,
-      nextCursor: hasMore ? encodeCursor(items[items.length - 1]!) : null,
-      total,
-      sumCents,
-    };
-  });
+  app.get('/transactions', async (req): Promise<TransactionPage> =>
+    listTransactions(db(), req.query as TransactionQuery),
+  );
 
   app.get('/transactions/:id', async (req) =>
     getTransaction(db(), parseId((req.params as { id: string }).id)),

@@ -10,9 +10,12 @@
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate-cli.ts",
-    "sync": "tsx src/sync/sync-cli.ts"
+    "sync": "tsx src/sync/sync-cli.ts",
+    "set-pin": "tsx src/auth/set-pin-cli.ts"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/helmet": "^13.2.0",
     "@fastify/static": "^8.0.3",
     "better-sqlite3": "^12.0.0",
     "cross-env": "^7.0.3",

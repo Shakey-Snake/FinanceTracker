@@ -159,6 +159,21 @@ export const tagsFixture: Tag[] = [
   { id: 2, name: 'Work', colour: '#f97316', transactionCount: 0 },
 ];
 
+export function thisMonthNz() {
+  return today.slice(0, 7);
+}
+
+export function emptyBudgetMonth(month: string) {
+  return {
+    month,
+    elapsed: 0.5,
+    budgets: [],
+    totalAvailableCents: 0,
+    totalSpentCents: 0,
+    unbudgetedSpentCents: 0,
+  };
+}
+
 /** Routes every page needs so it renders without 404 noise. */
 export function baseRoutes(): Record<string, Handler> {
   return {
@@ -182,6 +197,16 @@ export function baseRoutes(): Record<string, Handler> {
     'GET /categories': () => categoriesFixture,
     'GET /rules': () => [],
     'GET /tags': () => tagsFixture,
+    'GET /auth/status': () => ({ authenticated: true, pinSet: true, lockedUntil: null }),
+    'GET /budgets': ({ query }) => emptyBudgetMonth(query.get('month') ?? thisMonthNz()),
+    'GET /dashboard': () => ({
+      month: thisMonthNz(),
+      incomeCents: 0,
+      spendingCents: 0,
+      budgets: emptyBudgetMonth(thisMonthNz()),
+      recent: [],
+      uncategorisedCount: 0,
+    }),
     'GET /transactions': () => ({
       items: transactionsFixture,
       nextCursor: null,

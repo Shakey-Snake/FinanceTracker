@@ -1,17 +1,44 @@
-import { Home, ListFilter, Receipt, Tags } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CloudOff, Home, ListFilter, PiggyBank, Receipt, Tags } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router';
 import { cn } from '@/lib/utils';
 
 const tabs = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/transactions', label: 'Transactions', icon: Receipt, end: false },
+  { to: '/budgets', label: 'Budgets', icon: PiggyBank, end: false },
   { to: '/categories', label: 'Categories', icon: Tags, end: false },
   { to: '/rules', label: 'Rules', icon: ListFilter, end: false },
 ];
 
+function useOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  return online;
+}
+
 export function Layout() {
+  const online = useOnline();
   return (
     <div className="min-h-dvh">
+      {!online && (
+        <div
+          role="status"
+          className="sticky top-0 z-50 flex items-center justify-center gap-2 bg-amber-100 px-4 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+        >
+          <CloudOff className="size-3.5" aria-hidden />
+          Offline. Showing saved data; changes won’t save until you reconnect.
+        </div>
+      )}
       <main className="mx-auto w-full max-w-2xl px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
         <Outlet />
       </main>
@@ -19,7 +46,7 @@ export function Layout() {
         aria-label="Main"
         className="bg-background/95 supports-[backdrop-filter]:bg-background/80 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"
       >
-        <ul className="mx-auto grid max-w-2xl grid-cols-4">
+        <ul className="mx-auto grid max-w-2xl grid-cols-5">
           {tabs.map(({ to, label, icon: Icon, end }) => (
             <li key={to}>
               <NavLink
