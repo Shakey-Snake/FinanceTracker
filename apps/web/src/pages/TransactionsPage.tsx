@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckSquare, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
-import type { Transaction, TransactionQuery } from '@finance/shared';
+import type { Tag, Transaction, TransactionQuery } from '@finance/shared';
 import { PageHeader } from '@/components/Layout';
 import { CategoryDot, CategorySelect } from '@/components/CategorySelect';
+import { TagChip } from '@/components/TagPicker';
 import { TransactionEditSheet } from '@/components/TransactionEditSheet';
 import { TransactionFilters } from '@/components/TransactionFilters';
 import { FILTER_KEYS, type FilterValues } from '@/lib/transaction-filters';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, NativeSelect } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetFooter } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import { dayLabel, formatSignedCents, parseDollarsToCents } from '@/lib/format';
@@ -18,6 +19,7 @@ import {
   keys,
   useAccounts,
   useCategories,
+  useTags,
   type CategoryTree,
 } from '@/lib/queries';
 import { cn } from '@/lib/utils';
@@ -42,6 +44,7 @@ function toQuery(q: string, f: FilterValues): TransactionQuery {
     minAbsCents: parseDollarsToCents(f.minAbs) ?? undefined,
     maxAbsCents: parseDollarsToCents(f.maxAbs) ?? undefined,
     pending: (f.pending || undefined) as TransactionQuery['pending'],
+    tagId: f.tagId ? Number(f.tagId) : undefined,
     limit: 50,
   };
 }
@@ -51,6 +54,7 @@ export function TransactionsPage() {
   const [params, setParams] = useSearchParams();
   const { tree } = useCategories();
   const accounts = useAccounts();
+  const { tags, byId: tagsById } = useTags();
 
   const filters = useMemo(
     () =>
@@ -196,6 +200,7 @@ export function TransactionsPage() {
         <FilterChips
           filters={filters}
           tree={tree}
+          tagsById={tagsById}
           accounts={accounts.data ?? []}
           onRemove={(k) => applyFilters({ ...filters, [k]: '' })}
         />
@@ -227,6 +232,7 @@ export function TransactionsPage() {
                   key={t.id}
                   t={t}
                   tree={tree}
+                  tagsById={tagsById}
                   selecting={selecting}
                   selected={selected.has(t.id)}
                   onClick={() => (selecting ? toggle(t.id) : setEditing(t))}
@@ -277,6 +283,7 @@ export function TransactionsPage() {
         onApply={applyFilters}
         accounts={accounts.data ?? []}
         tree={tree}
+        tags={tags}
       />
       <TransactionEditSheet transaction={editing} tree={tree} onClose={() => setEditing(null)} />
       <BulkEditSheet
@@ -284,6 +291,7 @@ export function TransactionsPage() {
         onOpenChange={setBulkOpen}
         ids={[...selected]}
         tree={tree}
+        tags={tags}
         onDone={async () => {
           await invalidateCategorisation(qc);
           setBulkOpen(false);
@@ -297,17 +305,20 @@ export function TransactionsPage() {
 function TransactionRow({
   t,
   tree,
+  tagsById,
   selecting,
   selected,
   onClick,
 }: {
   t: Transaction;
   tree: CategoryTree;
+  tagsById: Map<number, Tag>;
   selecting: boolean;
   selected: boolean;
   onClick: () => void;
 }) {
   const category = t.categoryId !== null ? tree.byId.get(t.categoryId) : undefined;
+  const rowTags = t.tagIds.map((id) => tagsById.get(id)).filter((x): x is Tag => !!x);
   return (
     <li>
       <button
@@ -340,6 +351,16 @@ function TransactionRow({
             {t.isTransfer && <span>· transfer</span>}
             {t.notes && <span>· 📝</span>}
           </p>
+          {rowTags.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {rowTags.slice(0, 3).map((tag) => (
+                <TagChip key={tag.id} tag={tag} />
+              ))}
+              {rowTags.length > 3 && (
+                <span className="text-muted-foreground text-[11px]">+{rowTags.length - 3}</span>
+              )}
+            </div>
+          )}
         </div>
         <span
           className={cn(
@@ -358,11 +379,13 @@ function TransactionRow({
 function FilterChips({
   filters,
   tree,
+  tagsById,
   accounts,
   onRemove,
 }: {
   filters: FilterValues;
   tree: CategoryTree;
+  tagsById: Map<number, Tag>;
   accounts: Array<{ id: number; name: string }>;
   onRemove: (k: keyof FilterValues) => void;
 }) {
@@ -385,6 +408,8 @@ function FilterChips({
         return `≤ $${v}`;
       case 'pending':
         return v === 'only' ? 'Pending only' : 'Settled only';
+      case 'tagId':
+        return `Tag: ${tagsById.get(Number(v))?.name ?? 'unknown'}`;
     }
   };
   return (
@@ -410,22 +435,29 @@ function BulkEditSheet({
   onOpenChange,
   ids,
   tree,
+  tags,
   onDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   ids: number[];
   tree: CategoryTree;
+  tags: Tag[];
   onDone: () => Promise<void>;
 }) {
   const [category, setCategory] = useState('');
   const [transfer, setTransfer] = useState('');
+  const [addTag, setAddTag] = useState('');
+  const [removeTag, setRemoveTag] = useState('');
   useEffect(() => {
     if (open) {
       setCategory('');
       setTransfer('');
+      setAddTag('');
+      setRemoveTag('');
     }
   }, [open]);
+  const nothingChosen = category === '' && transfer === '' && addTag === '' && removeTag === '';
 
   const save = useMutation({
     mutationFn: () =>
@@ -433,6 +465,8 @@ function BulkEditSheet({
         ids,
         categoryId: category === '' ? undefined : category === 'auto' ? null : Number(category),
         isTransfer: transfer === '' ? undefined : transfer === 'yes',
+        addTagIds: addTag ? [Number(addTag)] : undefined,
+        removeTagIds: removeTag ? [Number(removeTag)] : undefined,
       }),
     onSuccess: onDone,
   });
@@ -466,20 +500,57 @@ function BulkEditSheet({
             <label htmlFor="bulk-transfer" className="text-sm font-medium">
               Transfer
             </label>
-            <select
+            <NativeSelect
               id="bulk-transfer"
-              className="border-input bg-background h-10 rounded-md border px-3 text-base md:text-sm"
               value={transfer}
               onChange={(e) => setTransfer(e.target.value)}
             >
               <option value="">Leave unchanged</option>
               <option value="yes">Mark as transfer</option>
               <option value="no">Not a transfer</option>
-            </select>
+            </NativeSelect>
           </div>
+          {tags.length > 0 && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <label htmlFor="bulk-add-tag" className="text-sm font-medium">
+                  Add tag
+                </label>
+                <NativeSelect
+                  id="bulk-add-tag"
+                  value={addTag}
+                  onChange={(e) => setAddTag(e.target.value)}
+                >
+                  <option value="">None</option>
+                  {tags.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="bulk-remove-tag" className="text-sm font-medium">
+                  Remove tag
+                </label>
+                <NativeSelect
+                  id="bulk-remove-tag"
+                  value={removeTag}
+                  onChange={(e) => setRemoveTag(e.target.value)}
+                >
+                  <option value="">None</option>
+                  {tags.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            </div>
+          )}
           {save.error && <p className="text-destructive text-sm">{save.error.message}</p>}
           <SheetFooter>
-            <Button type="submit" disabled={save.isPending || (category === '' && transfer === '')}>
+            <Button type="submit" disabled={save.isPending || nothingChosen}>
               {save.isPending ? 'Saving…' : `Apply to ${ids.length}`}
             </Button>
           </SheetFooter>

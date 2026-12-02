@@ -4,14 +4,18 @@ import { Wand2 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import type { Transaction } from '@finance/shared';
 import { CategorySelect } from '@/components/CategorySelect';
+import { TagPicker } from '@/components/TagPicker';
 import { Button } from '@/components/ui/button';
 import { Field, Textarea } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetFooter } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import { dayLabel, formatCents, formatSignedCents } from '@/lib/format';
-import { invalidateCategorisation, type CategoryTree } from '@/lib/queries';
+import { invalidateCategorisation, useTags, type CategoryTree } from '@/lib/queries';
 
 const AUTO = 'auto';
+
+const sameSet = (a: number[], b: number[]) =>
+  a.length === b.length && a.every((x) => b.includes(x));
 
 const sourceLabel: Record<string, string> = {
   manual: 'Set by you',
@@ -33,6 +37,8 @@ export function TransactionEditSheet({
   const [category, setCategory] = useState(AUTO);
   const [notes, setNotes] = useState('');
   const [isTransfer, setIsTransfer] = useState(false);
+  const [tagIds, setTagIds] = useState<number[]>([]);
+  const { tags } = useTags();
 
   useEffect(() => {
     if (!t) return;
@@ -41,6 +47,7 @@ export function TransactionEditSheet({
     );
     setNotes(t.notes ?? '');
     setIsTransfer(t.isTransfer);
+    setTagIds(t.tagIds);
   }, [t]);
 
   const save = useMutation({
@@ -52,6 +59,7 @@ export function TransactionEditSheet({
         categoryId,
         notes: notes.trim() === (t.notes ?? '') ? undefined : notes,
         isTransfer: isTransfer === t.isTransfer ? undefined : isTransfer,
+        tagIds: sameSet(tagIds, t.tagIds) ? undefined : tagIds,
       });
     },
     onSuccess: async () => {
@@ -154,6 +162,16 @@ export function TransactionEditSheet({
                 placeholder="Add a note"
               />
             </Field>
+
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium">Tags</span>
+              <TagPicker tags={tags} selected={tagIds} onChange={setTagIds} idPrefix="txn-tag" />
+              {t.isPending && tagIds.length > 0 && (
+                <p className="text-muted-foreground text-xs">
+                  Tags on a pending transaction are lost when it settles.
+                </p>
+              )}
+            </div>
 
             <label className="flex items-center gap-3 text-sm">
               <input

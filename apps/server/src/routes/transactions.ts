@@ -9,7 +9,7 @@ import {
 } from '@finance/shared';
 import { recategorise } from '../categorise/categoriser';
 import type { Db } from '../db/client';
-import { accounts, categories, transactions } from '../db/schema';
+import { accounts, categories, tags, transactionTags, transactions } from '../db/schema';
 import { badRequest, notFound, parse, parseId } from '../lib/http';
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
@@ -49,6 +49,29 @@ function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+/** Adds each row's tag ids (one query for the whole page). */
+function withTags<T extends { id: number }>(db: Db, rows: T[]): Array<T & { tagIds: number[] }> {
+  const byTxn = new Map<number, number[]>();
+  if (rows.length > 0) {
+    const links = db
+      .select({ transactionId: transactionTags.transactionId, tagId: transactionTags.tagId })
+      .from(transactionTags)
+      .where(
+        inArray(
+          transactionTags.transactionId,
+          rows.map((r) => r.id),
+        ),
+      )
+      .all();
+    for (const l of links) {
+      const list = byTxn.get(l.transactionId) ?? [];
+      list.push(l.tagId);
+      byTxn.set(l.transactionId, list);
+    }
+  }
+  return rows.map((r) => ({ ...r, tagIds: (byTxn.get(r.id) ?? []).sort((a, b) => a - b) }));
+}
+
 function getTransaction(db: Db, id: number): Transaction {
   const row = db
     .select(columns)
@@ -57,7 +80,14 @@ function getTransaction(db: Db, id: number): Transaction {
     .where(eq(transactions.id, id))
     .get();
   if (!row) throw notFound('Transaction');
-  return row;
+  return withTags(db, [row])[0]!;
+}
+
+function assertTags(db: Db, ...lists: Array<number[] | undefined>) {
+  const ids = [...new Set(lists.flatMap((l) => l ?? []))];
+  if (ids.length === 0) return;
+  const found = db.select({ id: tags.id }).from(tags).where(inArray(tags.id, ids)).all().length;
+  if (found !== ids.length) throw badRequest('Tag does not exist', 'UNKNOWN_TAG');
 }
 
 function assertCategory(db: Db, id: number | null | undefined) {
@@ -74,7 +104,15 @@ function assertCategory(db: Db, id: number | null | undefined) {
 function applyEdit(
   db: Db,
   ids: number[],
-  edit: { categoryId?: number | null; notes?: string | null; isTransfer?: boolean },
+  edit: {
+    categoryId?: number | null;
+    notes?: string | null;
+    isTransfer?: boolean;
+    /** Replace the tag set. */
+    tagIds?: number[];
+    addTagIds?: number[];
+    removeTagIds?: number[];
+  },
 ) {
   db.transaction((tx) => {
     const set: Partial<typeof transactions.$inferInsert> = {};
@@ -88,12 +126,35 @@ function applyEdit(
           : { categoryId: edit.categoryId, categorySource: 'manual', categoryRuleId: null },
       );
     }
-    if (Object.keys(set).length === 0) return;
     for (let i = 0; i < ids.length; i += 500) {
-      tx.update(transactions)
-        .set({ ...set, updatedAt: now })
-        .where(inArray(transactions.id, ids.slice(i, i + 500)))
-        .run();
+      const chunk = ids.slice(i, i + 500);
+      if (Object.keys(set).length > 0) {
+        tx.update(transactions)
+          .set({ ...set, updatedAt: now })
+          .where(inArray(transactions.id, chunk))
+          .run();
+      }
+      if (edit.tagIds !== undefined) {
+        tx.delete(transactionTags).where(inArray(transactionTags.transactionId, chunk)).run();
+      }
+      const remove = edit.removeTagIds ?? [];
+      if (remove.length > 0) {
+        tx.delete(transactionTags)
+          .where(
+            and(
+              inArray(transactionTags.transactionId, chunk),
+              inArray(transactionTags.tagId, remove),
+            ),
+          )
+          .run();
+      }
+      const add = [...new Set([...(edit.tagIds ?? []), ...(edit.addTagIds ?? [])])];
+      if (add.length > 0) {
+        tx.insert(transactionTags)
+          .values(chunk.flatMap((transactionId) => add.map((tagId) => ({ transactionId, tagId }))))
+          .onConflictDoNothing()
+          .run();
+      }
     }
     if (edit.categoryId === null) recategorise(tx as unknown as Db, { ids });
   });
@@ -141,6 +202,11 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
     }
     if (q.pending === 'only') filters.push(eq(transactions.isPending, true));
     if (q.pending === 'exclude') filters.push(eq(transactions.isPending, false));
+    if (q.tagId !== undefined) {
+      filters.push(
+        sql`EXISTS (SELECT 1 FROM ${transactionTags} WHERE ${transactionTags.transactionId} = ${transactions.id} AND ${transactionTags.tagId} = ${q.tagId})`,
+      );
+    }
 
     const where = filters.length > 0 ? and(...filters) : undefined;
 
@@ -168,7 +234,7 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
       .all();
 
     const hasMore = rows.length > q.limit;
-    const items = hasMore ? rows.slice(0, q.limit) : rows;
+    const items = withTags(db(), hasMore ? rows.slice(0, q.limit) : rows);
 
     let total: number | null = null;
     let sumCents: number | null = null;
@@ -199,6 +265,7 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
     const edit = parse(updateTransactionSchema, req.body);
     getTransaction(db(), id);
     assertCategory(db(), edit.categoryId);
+    assertTags(db(), edit.tagIds);
     applyEdit(db(), [id], edit);
     return getTransaction(db(), id);
   });
@@ -206,6 +273,7 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
   app.post('/transactions/bulk', async (req) => {
     const { ids, ...edit } = parse(bulkUpdateTransactionsSchema, req.body);
     assertCategory(db(), edit.categoryId);
+    assertTags(db(), edit.addTagIds, edit.removeTagIds);
     const unique = [...new Set(ids)];
     const found = db()
       .select({ id: transactions.id })

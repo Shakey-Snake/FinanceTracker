@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import type { Category, CategoryType } from '@finance/shared';
 import { PageHeader } from '@/components/Layout';
 import { CategoryDot, CategorySelect } from '@/components/CategorySelect';
+import { TagsSection } from '@/components/TagsSection';
 import { Button } from '@/components/ui/button';
 import { Field, Input, NativeSelect } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetFooter } from '@/components/ui/sheet';
@@ -84,6 +85,8 @@ export function CategoriesPage() {
           );
         })}
       </div>
+
+      <TagsSection />
 
       <CategorySheet editing={editing} tree={tree} onClose={() => setEditing(null)} />
     </div>

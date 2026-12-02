@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
-import type { Category, Rule, Transaction } from '@finance/shared';
+import type { Category, Rule, Tag, Transaction } from '@finance/shared';
 import App from '@/App';
 
 export interface Call {
@@ -116,6 +116,7 @@ export function transaction(
     categoryId: null,
     categorySource: null,
     categoryRuleId: null,
+    tagIds: [],
     ...overrides,
   };
 }
@@ -153,6 +154,11 @@ export function rule(overrides: Partial<Rule> & Pick<Rule, 'id'>): Rule {
   };
 }
 
+export const tagsFixture: Tag[] = [
+  { id: 1, name: 'Holiday', colour: '#0ea5e9', transactionCount: 1 },
+  { id: 2, name: 'Work', colour: '#f97316', transactionCount: 0 },
+];
+
 /** Routes every page needs so it renders without 404 noise. */
 export function baseRoutes(): Record<string, Handler> {
   return {
@@ -175,6 +181,7 @@ export function baseRoutes(): Record<string, Handler> {
     'GET /accounts': () => [],
     'GET /categories': () => categoriesFixture,
     'GET /rules': () => [],
+    'GET /tags': () => tagsFixture,
     'GET /transactions': () => ({
       items: transactionsFixture,
       nextCursor: null,

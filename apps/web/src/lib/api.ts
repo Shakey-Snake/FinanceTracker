@@ -7,6 +7,7 @@ import {
   rulePreviewSchema,
   syncLogEntrySchema,
   syncStatusSchema,
+  tagSchema,
   transactionPageSchema,
   transactionSchema,
   type Account,
@@ -14,6 +15,7 @@ import {
   type BulkUpdateTransactions,
   type Category,
   type CreateCategory,
+  type CreateTag,
   type HealthResponse,
   type Rule,
   type RuleInput,
@@ -21,10 +23,12 @@ import {
   type RuleUpdate,
   type SyncLogEntry,
   type SyncStatus,
+  type Tag,
   type Transaction,
   type TransactionPage,
   type TransactionQuery,
   type UpdateCategory,
+  type UpdateTag,
   type UpdateTransaction,
 } from '@finance/shared';
 import { z } from 'zod';
@@ -114,6 +118,16 @@ export const api = {
   },
   mergeCategory: async (id: number, targetId: number): Promise<Category> =>
     categorySchema.parse(await send('POST', `/categories/${id}/merge`, { targetId })),
+
+  // Tags
+  tags: async (): Promise<Tag[]> => tagSchema.array().parse(await request('/tags')),
+  createTag: async (body: CreateTag): Promise<Tag> =>
+    tagSchema.parse(await send('POST', '/tags', body)),
+  updateTag: async (id: number, body: UpdateTag): Promise<Tag> =>
+    tagSchema.parse(await send('PATCH', `/tags/${id}`, body)),
+  deleteTag: async (id: number) => {
+    await send('DELETE', `/tags/${id}`);
+  },
 
   // Rules
   rules: async (): Promise<Rule[]> => ruleSchema.array().parse(await request('/rules')),

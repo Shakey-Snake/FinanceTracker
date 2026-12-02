@@ -8,6 +8,7 @@ export interface FilterValues {
   minAbs: string;
   maxAbs: string;
   pending: string;
+  tagId: string;
 }
 
 export const FILTER_KEYS: Array<keyof FilterValues> = [
@@ -19,4 +20,5 @@ export const FILTER_KEYS: Array<keyof FilterValues> = [
   'minAbs',
   'maxAbs',
   'pending',
+  'tagId',
 ];

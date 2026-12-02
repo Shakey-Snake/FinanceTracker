@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Account } from '@finance/shared';
+import type { Account, Tag } from '@finance/shared';
 import { CategorySelect } from '@/components/CategorySelect';
 import { Button } from '@/components/ui/button';
 import { Field, Input, NativeSelect } from '@/components/ui/input';
@@ -14,6 +14,7 @@ export function TransactionFilters({
   onApply,
   accounts,
   tree,
+  tags,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -21,6 +22,7 @@ export function TransactionFilters({
   onApply: (values: FilterValues) => void;
   accounts: Account[];
   tree: CategoryTree;
+  tags: Tag[];
 }) {
   const [draft, setDraft] = useState(values);
   useEffect(() => {
@@ -71,6 +73,23 @@ export function TransactionFilters({
               ]}
             />
           </Field>
+
+          {tags.length > 0 && (
+            <Field label="Tag" htmlFor="f-tag">
+              <NativeSelect
+                id="f-tag"
+                value={draft.tagId}
+                onChange={(e) => set('tagId')(e.target.value)}
+              >
+                <option value="">Any tag</option>
+                {tags.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="From" htmlFor="f-from">

@@ -5,6 +5,7 @@ import {
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
@@ -126,6 +127,35 @@ export const transactions = sqliteTable(
     index('transactions_posted_on_idx').on(t.postedOn),
     index('transactions_date_id_idx').on(t.date, t.id),
     index('transactions_category_idx').on(t.categoryId),
+  ],
+);
+
+export const tags = sqliteTable(
+  'tags',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    colour: text('colour').notNull().default('#64748b'),
+    createdAt: text('created_at').notNull().default(nowIso),
+    updatedAt: text('updated_at').notNull().default(nowIso),
+  },
+  // Case-insensitive uniqueness ("Holiday" and "holiday" are the same tag).
+  (t) => [uniqueIndex('tags_name_nocase_unique').on(sql`${t.name} COLLATE NOCASE`)],
+);
+
+export const transactionTags = sqliteTable(
+  'transaction_tags',
+  {
+    transactionId: integer('transaction_id')
+      .notNull()
+      .references(() => transactions.id, { onDelete: 'cascade' }),
+    tagId: integer('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.transactionId, t.tagId] }),
+    index('transaction_tags_tag_idx').on(t.tagId),
   ],
 );
 

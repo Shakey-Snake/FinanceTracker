@@ -19,6 +19,8 @@ export const transactionQuerySchema = z.object({
   minAbsCents: intParam.min(0).optional(),
   maxAbsCents: intParam.min(0).optional(),
   pending: z.enum(['only', 'exclude']).optional(),
+  /** Only transactions carrying this tag. */
+  tagId: intParam.optional(),
 });
 export type TransactionQuery = z.input<typeof transactionQuerySchema>;
 
@@ -42,6 +44,7 @@ export const transactionSchema = z.object({
   categoryId: z.number().int().nullable(),
   categorySource: categorySourceSchema.nullable(),
   categoryRuleId: z.number().int().nullable(),
+  tagIds: z.array(z.number().int()),
 });
 export type Transaction = z.infer<typeof transactionSchema>;
 
@@ -64,11 +67,19 @@ const editFields = {
   isTransfer: z.boolean().optional(),
 };
 
-export const updateTransactionSchema = z.object(editFields);
+const tagIdList = z.array(z.number().int()).max(50);
+
+export const updateTransactionSchema = z.object({
+  ...editFields,
+  /** Replaces the transaction's tags with exactly this set. */
+  tagIds: tagIdList.optional(),
+});
 export type UpdateTransaction = z.input<typeof updateTransactionSchema>;
 
 export const bulkUpdateTransactionsSchema = z.object({
   ids: z.array(z.number().int()).min(1).max(5000),
   ...editFields,
+  addTagIds: tagIdList.optional(),
+  removeTagIds: tagIdList.optional(),
 });
 export type BulkUpdateTransactions = z.input<typeof bulkUpdateTransactionsSchema>;

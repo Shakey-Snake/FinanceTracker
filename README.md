@@ -130,12 +130,18 @@ The app has four tabs (bottom navigation): **Home**, **Transactions**, **Categor
 
 - **Transactions:** an infinite-scrolling list grouped by day.
   - Search covers description, merchant and notes.
-  - Filters cover account, category (a parent includes its sub-categories, or choose "Uncategorised"), date range, money in or out, amount range and pending. Filters are stored in the URL, so links like `/transactions?categoryId=none` work.
-  - Tap a transaction to change its category, add notes, mark it as a transfer, or **Create rule…** from it.
-  - **Select** turns on bulk editing.
+  - Filters cover account, category (a parent includes its sub-categories, or choose "Uncategorised"), date range, money in or out, amount range, pending and tag. Filters are stored in the URL, so links like `/transactions?categoryId=none` work.
+  - Tap a transaction to change its category, add notes, add tags, mark it as a transfer, or **Create rule…** from it.
+  - **Select** turns on bulk editing: set a category, mark transfers, or add or remove a tag.
 - **Categories:** a two-level tree, seeded once with an NZ household set: Income, Housing, Utilities, Food & drink, Transport, Health, Shopping, Lifestyle, Family & education, Financial, and Transfers. You can create, rename, recolour and move categories.
   - **Delete** leaves the category's transactions uncategorised. It's blocked while the category has sub-categories.
   - **Merge** moves transactions, rules and sub-categories into another category, then deletes the source.
+- **Tags:** free-form labels that cut across categories, like "Queenstown trip" or "Tax deductible".
+  - Toggle tags (or create a new one) in a transaction's edit sheet.
+  - Manage them (rename, recolour, delete) in the **Tags** section at the bottom of the Categories tab.
+  - Names are unique regardless of case.
+  - Deleting a tag only removes the label; the transactions are kept.
+  - Tags on a _pending_ transaction are lost when it settles, because Akahu gives pending items no stable id.
 - **Rules:** "if description / merchant / either contains / is exactly / matches regex X, optionally only money in or out within an amount range, then category Y".
   - Rules run top to bottom and the first match wins. Reorder them with the arrows.
   - The editor shows a live preview of what a rule matches.
@@ -155,7 +161,8 @@ change existing transactions until you apply rules. Deleting a rule re-categoris
 transactions it had matched.
 
 API: `GET/PATCH /api/transactions[/:id]` (cursor-paginated, filterable),
-`POST /api/transactions/bulk`, `GET/POST/PATCH/DELETE /api/categories[/:id]`,
+`POST /api/transactions/bulk` (with `addTagIds` / `removeTagIds`),
+`GET/POST/PATCH/DELETE /api/tags[/:id]`, `GET/POST/PATCH/DELETE /api/categories[/:id]`,
 `POST /api/categories/:id/merge`, `GET/POST/PATCH/DELETE /api/rules[/:id]`,
 `POST /api/rules/reorder`, `POST /api/rules/preview`, `POST /api/rules/apply` (`dryRun` defaults to
 true).
