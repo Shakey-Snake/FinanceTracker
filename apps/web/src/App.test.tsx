@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { baseRoutes, mockApi, renderAt } from './test/mock-api';
 
@@ -124,11 +124,19 @@ describe('navigation', () => {
     mockApi(baseRoutes());
     renderAt('/');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(nav).toHaveTextContent(/Home.*Transactions.*Plan.*Categories.*Rules/);
+    expect(nav).toHaveTextContent(/Home.*Transactions.*Plan.*Reports.*Manage/);
 
-    fireEvent.click(screen.getByRole('link', { name: 'Categories' }));
+    fireEvent.click(within(nav).getByRole('link', { name: 'Manage' }));
     expect(await screen.findByRole('heading', { name: 'Categories' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Categories' })).toHaveAttribute(
+    expect(within(nav).getByRole('link', { name: 'Manage' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    // Rules sits in the same Manage section, so the tab stays highlighted there.
+    fireEvent.click(screen.getByRole('link', { name: 'Rules' }));
+    expect(await screen.findByRole('heading', { name: 'Rules' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Manage' })).toHaveAttribute(
       'aria-current',
       'page',
     );

@@ -55,6 +55,24 @@ const accounts = [
     connection: { _id: 'conn_asb', name: 'ASB' },
     balance: { currency: 'NZD', current: 8000, available: 8000 },
   },
+  {
+    _id: 'acc_cc',
+    name: 'Visa Light',
+    status: 'ACTIVE',
+    type: 'CREDITCARD',
+    formatted_account: '4835-****-****-1234',
+    connection: { _id: 'conn_asb', name: 'ASB' },
+    balance: { currency: 'NZD', current: -642.18, available: 3357.82, limit: 4000 },
+  },
+  {
+    _id: 'acc_ks',
+    name: 'KiwiSaver Growth',
+    status: 'ACTIVE',
+    type: 'KIWISAVER',
+    formatted_account: null,
+    connection: { _id: 'conn_asb', name: 'ASB' },
+    balance: { currency: 'NZD', current: 31250.4 },
+  },
 ];
 
 function buildTransactions(now = Date.now()) {

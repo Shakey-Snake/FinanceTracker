@@ -87,3 +87,25 @@ export function shiftMonth(month: string, delta: number): string {
 export function thisMonth(now = new Date()): string {
   return nzToday(now).slice(0, 7);
 }
+
+/** Short dollar labels for chart axes: "$950", "$1.2k", "$12k", "−$3.4k", "$1.1m". */
+export function formatCompactCents(cents: number): string {
+  const sign = cents < 0 ? '−' : '';
+  const d = Math.abs(cents) / 100;
+  const trim = (n: number) => n.toFixed(1).replace(/\.0$/, '');
+  if (d >= 1_000_000) return `${sign}$${trim(d / 1_000_000)}m`;
+  if (d >= 10_000) return `${sign}$${Math.round(d / 1000)}k`;
+  if (d >= 1000) return `${sign}$${trim(d / 1000)}k`;
+  return `${sign}$${Math.round(d)}`;
+}
+
+/** "12 Jan" (adds the year when it isn't this year). */
+export function shortDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-NZ', {
+    day: 'numeric',
+    month: 'short',
+    year: isoDate.slice(0, 4) === nzToday().slice(0, 4) ? undefined : '2-digit',
+    timeZone: 'UTC',
+  });
+}

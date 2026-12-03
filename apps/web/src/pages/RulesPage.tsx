@@ -10,6 +10,7 @@ import type {
   RuleMatchType,
 } from '@finance/shared';
 import { PageHeader } from '@/components/Layout';
+import { ManageTabs } from '@/components/PlanTabs';
 import { CategoryDot, CategorySelect } from '@/components/CategorySelect';
 import { Button } from '@/components/ui/button';
 import { Field, Input, NativeSelect } from '@/components/ui/input';
@@ -113,6 +114,7 @@ export function RulesPage() {
           </Button>
         }
       />
+      <ManageTabs />
 
       <Button variant="outline" className="mb-4 w-full" onClick={() => setApplyOpen(true)}>
         <Play aria-hidden />

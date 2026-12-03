@@ -210,6 +210,21 @@ export function projectMonthSpend(
   const cur = today.slice(0, 7);
   if (month < cur) return { projected: spentSoFar, daily: 0 };
 
+  const daily = usualDailySpend(db, today);
+
+  const daysLeft =
+    month === cur ? daysInMonth(month) - Number(today.slice(8, 10)) : daysInMonth(month);
+  const base = month === cur ? spentSoFar : 0;
+  return { projected: base + billsStillDue + daily * daysLeft, daily };
+}
+
+/**
+ * Your usual day-to-day spending per day: average money out over the last 90 days (or the
+ * history available, at least two weeks), excluding transfers and anything matching an active
+ * recurring bill, since those are forecast separately. Used by the month-end estimate and the
+ * balance forecast.
+ */
+export function usualDailySpend(db: Db, today: string): number {
   const from = addDaysIso(today, -PROJECTION_LOOKBACK_DAYS);
   const rows = db
     .select({
@@ -231,6 +246,7 @@ export function projectMonthSpend(
       ),
     )
     .all();
+  if (rows.length === 0) return 0;
   const billKeys = new Set(
     db
       .select({ k: recurringEvents.matchKey, a: recurringEvents.amountCents })
@@ -243,15 +259,9 @@ export function projectMonthSpend(
   const variable = rows
     .filter((r) => !billKeys.has(matchKeyFor(r.description, r.merchant)))
     .reduce((s, r) => s - r.amountCents, 0);
-  // With less history than the lookback, average over what we have (at least two weeks).
   const earliest = rows.reduce((m, r) => (r.postedOn < m ? r.postedOn : m), today);
   const span = Math.max(14, Math.min(PROJECTION_LOOKBACK_DAYS, daysBetweenIso(earliest, today)));
-  const daily = rows.length ? Math.round(variable / span) : 0;
-
-  const daysLeft =
-    month === cur ? daysInMonth(month) - Number(today.slice(8, 10)) : daysInMonth(month);
-  const base = month === cur ? spentSoFar : 0;
-  return { projected: base + billsStillDue + daily * daysLeft, daily };
+  return Math.round(variable / span);
 }
 
 function addDaysIso(day: string, n: number): string {

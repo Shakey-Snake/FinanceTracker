@@ -7,6 +7,9 @@ import {
   budgetMonthSchema,
   budgetStatusSchema,
   dashboardSchema,
+  forecastSchema,
+  netWorthSchema,
+  reportsSchema,
   recurringSchema,
   recurringSuggestionSchema,
   transferDetectResultSchema,
@@ -28,6 +31,9 @@ import {
   type BudgetStatus,
   type BudgetUpdate,
   type Dashboard,
+  type Forecast,
+  type NetWorth,
+  type Reports,
   type Recurring,
   type RecurringInput,
   type RecurringSuggestion,
@@ -194,6 +200,17 @@ export const api = {
   },
   upcoming: async (days = 30): Promise<UpcomingItem[]> =>
     upcomingItemSchema.array().parse(await request(`/recurring/upcoming${queryString({ days })}`)),
+
+  // Insights
+  forecast: async (months: number): Promise<Forecast> =>
+    forecastSchema.parse(await request(`/forecast${queryString({ months })}`)),
+  setForecastThreshold: async (amountCents: number | null) => {
+    await send('PUT', '/forecast/threshold', { amountCents });
+  },
+  netWorth: async (months: number): Promise<NetWorth> =>
+    netWorthSchema.parse(await request(`/networth${queryString({ months })}`)),
+  reports: async (month: string, months = 6): Promise<Reports> =>
+    reportsSchema.parse(await request(`/reports${queryString({ month, months })}`)),
 
   // Transfers
   detectTransfers: async (dryRun: boolean): Promise<TransferDetectResult> =>

@@ -3,6 +3,7 @@ export * from './budget-sim';
 export * from './budgets';
 export * from './categories';
 export * from './health';
+export * from './insights';
 export * from './recurring';
 export * from './rules';
 export * from './sync';

@@ -4,7 +4,7 @@ A self-hosted personal finance tracker (PocketSmith-style) that pulls live ASB d
 [Akahu](https://developers.akahu.nz), runs on your PC, and works on your phone as a PWA.
 
 The full plan and the build phases are in [FINANCE_TRACKER_PLAN.md](FINANCE_TRACKER_PLAN.md).
-**Current status: Phase 4 (recurring bills, transfer detection, total budget and what-if planner).**
+**Current status: Phase 5 (balance forecast, reports and net worth).**
 
 ## Stack
 
@@ -230,7 +230,8 @@ Money is stored as integer cents. `posted_on` holds the NZ calendar date.
 
 ## Transactions, categories and rules
 
-The app has four tabs (bottom navigation): **Home**, **Transactions**, **Categories** and **Rules**.
+The bottom navigation has five tabs: **Home**, **Transactions**, **Plan** (Budgets, Recurring,
+Forecast), **Reports** (spending, trends, net worth) and **Manage** (Categories & tags, Rules).
 
 - **Transactions:** an infinite-scrolling list grouped by day.
   - Search covers description, merchant and notes.
@@ -271,9 +272,10 @@ API: `GET/PATCH /api/transactions[/:id]` (cursor-paginated, filterable),
 `POST /api/rules/reorder`, `POST /api/rules/preview`, `POST /api/rules/apply` (`dryRun` defaults to
 true).
 
-## Plan: budgets, what-if and recurring
+## Plan: budgets, what-if, recurring and forecast
 
-The **Plan** tab has two sections, **Budgets** and **Recurring**, plus the **What if** planner.
+The **Plan** tab has three sections, **Budgets**, **Recurring** and **Forecast**, plus the
+**What if** planner.
 
 - **Budgets:**
   - One monthly budget per expense category. A parent category's budget includes its
@@ -304,6 +306,54 @@ The **Plan** tab has two sections, **Budgets** and **Recurring**, plus the **Wha
     Frequent card spending, like weekly groceries or fuel, can also show up: dismiss what isn't a
     bill.
   - **Home** shows what's coming up in the next 14 days.
+
+## Forecast (Plan → Forecast)
+
+Projected end-of-day balances for the next 1, 3, 6 or 12 months, for all accounts combined or one
+account at a time:
+
+- **How it's calculated:**
+  - It starts from each account's balance at the last sync.
+  - It adds every active recurring bill and income item on its due dates.
+  - It takes off your **usual day-to-day spending** every day. That's your average daily money out
+    over the last 90 days, excluding bills and transfers, the same figure the What-if month-end
+    estimate uses.
+  - Items with no account, and day-to-day spending, come out of your main everyday account.
+- **Which accounts are included:** everyday, savings and credit-card accounts. KiwiSaver,
+  investments and loans are left out, because they don't fund day-to-day cash flow.
+- **Low-balance warning:** set "Warn me below" (default $0). The page shows the first day a
+  balance would drop below it and the lowest point, and the chart draws the alert as a dashed
+  line.
+- **Calendar:** each day's projected balance, with dots for bills and income. Days below the alert
+  are tinted. Tap a day to see what's scheduled.
+- **Scheduled:** a table of every bill and income item with the balance after that day. This is
+  the chart's table view.
+
+To change the forecast, edit your recurring items: add the bills it doesn't know about, and pause
+the ones that stopped.
+
+## Reports
+
+Pick a month with the arrows at the top. Transfers between your accounts are never counted.
+
+- **Spent and Income:** the month's totals.
+  - Past months are compared with the whole previous month.
+  - **This month is compared with the same days of last month**, e.g. 1–3 December vs 1–3
+    November, so a part month isn't compared with a full one.
+- **Spending by category:** ranked bars, with sub-categories rolled up into their parent. Refunds
+  reduce their category's total. Tap a category to open its transactions for that month.
+- **Compared with last month:** the biggest changes by category.
+- **Top merchants:** where the money went, grouped by payee, with how many times you paid each.
+- **Income vs spending:** the last 6 months.
+- **Net worth:** weekly, over 6 months, 1 year or 2 years, with each account's current balance.
+  - **Bank, card and loan history** is worked back from today's balance by undoing later
+    transactions, so it goes as far back as your synced history (up to about 2 years). The
+    chart starts where that history begins.
+  - **KiwiSaver and investments** move with the market, so they use the balance recorded at each
+    daily sync instead.
+
+Every chart has a **Table** button with the same numbers. Chart colours are validated for
+colour-blind readers and have separate light and dark-mode steps.
 
 ## Transfers between your accounts
 

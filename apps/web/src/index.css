@@ -21,6 +21,12 @@
   --border: oklch(0.91 0.005 180);
   --input: oklch(0.91 0.005 180);
   --ring: oklch(0.51 0.09 186);
+  /* Charts: validated categorical slots (dataviz palette), recessive chrome. */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --chart-grid: #e1e0d9;
+  --chart-axis: #898781;
+  --chart-critical: #d03b3b;
 }
 
 .dark {
@@ -40,6 +46,11 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.7 0.11 182);
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --chart-grid: #2c2c2a;
+  --chart-axis: #898781;
+  --chart-critical: #d03b3b;
 }
 
 @theme inline {

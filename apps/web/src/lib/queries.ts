@@ -12,6 +12,9 @@ export const keys = {
   dashboard: ['dashboard'] as const,
   auth: ['auth'] as const,
   recurring: ['recurring'] as const,
+  forecast: ['forecast'] as const,
+  networth: ['networth'] as const,
+  reports: ['reports'] as const,
   transactions: ['transactions'] as const,
   syncStatus: ['sync-status'] as const,
 };
@@ -26,6 +29,8 @@ export function invalidateCategorisation(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: keys.budgets }),
     qc.invalidateQueries({ queryKey: keys.dashboard }),
     qc.invalidateQueries({ queryKey: keys.recurring }),
+    qc.invalidateQueries({ queryKey: keys.forecast }),
+    qc.invalidateQueries({ queryKey: keys.reports }),
   ]);
 }
 

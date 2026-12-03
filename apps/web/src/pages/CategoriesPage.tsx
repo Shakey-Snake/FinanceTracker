@@ -4,6 +4,7 @@ import { ChevronRight, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import type { Category, CategoryType } from '@finance/shared';
 import { PageHeader } from '@/components/Layout';
+import { ManageTabs } from '@/components/PlanTabs';
 import { CategoryDot, CategorySelect } from '@/components/CategorySelect';
 import { TagsSection } from '@/components/TagsSection';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ export function CategoriesPage() {
           </Button>
         }
       />
+      <ManageTabs />
 
       {isPending && <p className="text-muted-foreground py-8 text-center text-sm">Loading…</p>}
       {isError && <p className="text-destructive text-sm">{error.message}</p>}

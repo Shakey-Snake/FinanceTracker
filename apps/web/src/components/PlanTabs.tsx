@@ -1,15 +1,19 @@
 import { NavLink } from 'react-router';
 import { cn } from '@/lib/utils';
 
-const items = [
-  { to: '/budgets', label: 'Budgets' },
-  { to: '/recurring', label: 'Recurring' },
-];
-
-/** Segmented switch between the planning views (budgets, recurring bills & income). */
-export function PlanTabs() {
+function Segmented({
+  label,
+  items,
+}: {
+  label: string;
+  items: Array<{ to: string; label: string }>;
+}) {
   return (
-    <nav aria-label="Plan" className="bg-muted mb-4 grid grid-cols-2 gap-1 rounded-lg p-1">
+    <nav
+      aria-label={label}
+      className="bg-muted mb-4 grid gap-1 rounded-lg p-1"
+      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+    >
       {items.map((i) => (
         <NavLink
           key={i.to}
@@ -28,5 +32,32 @@ export function PlanTabs() {
         </NavLink>
       ))}
     </nav>
+  );
+}
+
+/** Planning views: budgets, recurring bills & income, balance forecast. */
+export function PlanTabs() {
+  return (
+    <Segmented
+      label="Plan"
+      items={[
+        { to: '/budgets', label: 'Budgets' },
+        { to: '/recurring', label: 'Recurring' },
+        { to: '/forecast', label: 'Forecast' },
+      ]}
+    />
+  );
+}
+
+/** Set-up views: categories (and tags), rules. */
+export function ManageTabs() {
+  return (
+    <Segmented
+      label="Manage"
+      items={[
+        { to: '/categories', label: 'Categories & tags' },
+        { to: '/rules', label: 'Rules' },
+      ]}
+    />
   );
 }

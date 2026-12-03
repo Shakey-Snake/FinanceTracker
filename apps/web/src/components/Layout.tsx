@@ -1,15 +1,22 @@
 import { useEffect, useState } from 'react';
-import { CloudOff, Home, ListFilter, PiggyBank, Receipt, Tags } from 'lucide-react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { ChartColumn, CloudOff, Home, PiggyBank, Receipt, SlidersHorizontal } from 'lucide-react';
+import { Link, Outlet, useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 
 const tabs = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/transactions', label: 'Transactions', icon: Receipt, end: false },
   // "Plan" covers budgets, the what-if planner and recurring bills.
-  { to: '/budgets', label: 'Plan', icon: PiggyBank, end: false, also: ['/recurring'] },
-  { to: '/categories', label: 'Categories', icon: Tags, end: false },
-  { to: '/rules', label: 'Rules', icon: ListFilter, end: false },
+  {
+    to: '/budgets',
+    label: 'Plan',
+    icon: PiggyBank,
+    end: false,
+    also: ['/recurring', '/forecast'],
+  },
+  { to: '/reports', label: 'Reports', icon: ChartColumn, end: false },
+  // Set-up: categories, tags and rules.
+  { to: '/categories', label: 'Manage', icon: SlidersHorizontal, end: false, also: ['/rules'] },
 ];
 
 function useOnline() {
@@ -49,26 +56,29 @@ export function Layout() {
         className="bg-background/95 supports-[backdrop-filter]:bg-background/80 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"
       >
         <ul className="mx-auto grid max-w-2xl grid-cols-5">
-          {tabs.map(({ to, label, icon: Icon, end, also }) => (
-            <li key={to}>
-              <NavLink
-                to={to}
-                end={end}
-                aria-current={also?.some((p) => pathname.startsWith(p)) ? 'page' : undefined}
-                className={({ isActive }) =>
-                  cn(
+          {tabs.map(({ to, label, icon: Icon, end, also }) => {
+            // A tab is current on its own route or any route it groups (Plan covers
+            // /recurring and /forecast; Manage covers /rules). NavLink only knows its own
+            // route, so work it out here.
+            const active =
+              (end ? pathname === to : pathname.startsWith(to)) ||
+              !!also?.some((p) => pathname.startsWith(p));
+            return (
+              <li key={to}>
+                <Link
+                  to={to}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
                     'flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors',
-                    isActive || also?.some((p) => pathname.startsWith(p))
-                      ? 'text-primary'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )
-                }
-              >
-                <Icon className="size-5" aria-hidden />
-                {label}
-              </NavLink>
-            </li>
-          ))}
+                    active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Icon className="size-5" aria-hidden />
+                  {label}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       </nav>
     </div>
