@@ -7,6 +7,7 @@ import type { Db } from '../db/client';
 import { accounts, balanceSnapshots, syncLog, transactions } from '../db/schema';
 import { getSetting, setSetting } from '../db/settings';
 import { recategorise } from '../categorise/categoriser';
+import { cleanUpOrphanedPairs, detectTransfers } from '../transfers/detect';
 import { DAY_MS, nzDate, toIso } from '../lib/dates';
 import { toCents, toCentsOrNull } from '../lib/money';
 
@@ -386,6 +387,11 @@ export class SyncService {
 
     // 5. Auto-categorise new/changed rows (rules, then Akahu mapping). Manual choices are kept.
     if (touched.length > 0) recategorise(db, { ids: touched });
+
+    // 6. Transfers between your own accounts: pair new rows, and un-pair any auto pair
+    //    that lost a side to an upstream deletion.
+    if (counts.removed > 0) cleanUpOrphanedPairs(db);
+    if (touched.length > 0) detectTransfers(db, { ids: touched });
 
     return counts;
   }

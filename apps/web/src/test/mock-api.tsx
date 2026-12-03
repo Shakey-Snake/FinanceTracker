@@ -109,6 +109,8 @@ export function transaction(
     type: 'EFTPOS',
     isPending: false,
     isTransfer: false,
+    transferSource: null,
+    transferPairId: null,
     notes: null,
     akahuCategory: null,
     accountId: 1,
@@ -171,6 +173,13 @@ export function emptyBudgetMonth(month: string) {
     totalAvailableCents: 0,
     totalSpentCents: 0,
     unbudgetedSpentCents: 0,
+    totalBudgetCents: null as number | null,
+    allocatedCents: 0,
+    totalMonthSpentCents: 0,
+    spendByCategory: {} as Record<string, number>,
+    upcomingBillsCents: 0,
+    projectedMonthSpendCents: 0,
+    dailyVariableSpendCents: 0,
   };
 }
 
@@ -197,6 +206,9 @@ export function baseRoutes(): Record<string, Handler> {
     'GET /categories': () => categoriesFixture,
     'GET /rules': () => [],
     'GET /tags': () => tagsFixture,
+    'GET /recurring': () => [],
+    'GET /recurring/suggestions': () => [],
+    'GET /recurring/upcoming': () => [],
     'GET /auth/status': () => ({ authenticated: true, pinSet: true, lockedUntil: null }),
     'GET /budgets': ({ query }) => emptyBudgetMonth(query.get('month') ?? thisMonthNz()),
     'GET /dashboard': () => ({

@@ -4,7 +4,7 @@ A self-hosted personal finance tracker (PocketSmith-style) that pulls live ASB d
 [Akahu](https://developers.akahu.nz), runs on your PC, and works on your phone as a PWA.
 
 The full plan and the build phases are in [FINANCE_TRACKER_PLAN.md](FINANCE_TRACKER_PLAN.md).
-**Current status: Phase 3 (budgets, dashboard, PIN sign-in, installable phone app).**
+**Current status: Phase 4 (recurring bills, transfer detection, total budget and what-if planner).**
 
 ## Stack
 
@@ -271,21 +271,63 @@ API: `GET/PATCH /api/transactions[/:id]` (cursor-paginated, filterable),
 `POST /api/rules/reorder`, `POST /api/rules/preview`, `POST /api/rules/apply` (`dryRun` defaults to
 true).
 
-## Budgets and the dashboard
+## Plan: budgets, what-if and recurring
 
-- **Budgets tab:**
+The **Plan** tab has two sections, **Budgets** and **Recurring**, plus the **What if** planner.
+
+- **Budgets:**
   - One monthly budget per expense category. A parent category's budget includes its
     sub-categories.
   - Progress bars turn amber at 85% and red when you're over. The thin line marks how far
     through the month you are.
   - **Roll over** carries unspent money into the next month, and overspending reduces it.
   - Use the arrows to look at other months.
+  - **Changing an amount applies from the month you're viewing onwards.** Earlier months keep
+    their amounts, so past results and rollover don't change.
+- **Total budget:** an optional overall monthly limit for all spending, budgeted or not
+  (transfers excluded). The card shows spending against it, how much is allocated to
+  category budgets, how much is left to allocate (or over-allocated), and bills still due this
+  month.
+- **What if** (Plan → What if): try changes before saving any. Raise or lower any budget
+  (±$50 buttons or type an amount), add a budget for another category (it starts at what you've
+  spent there this month), remove one, or change the total budget. It shows before → after for
+  allocated, left to allocate, money left in budgets, and each category's remaining. **Apply**
+  saves everything from this month onwards; **Reset** discards it.
+- **Month-end estimate** (in What if): spent so far, plus recurring bills still due this month,
+  plus your usual day-to-day spending for the days left. "Usual" is your average daily money out
+  over the last 90 days, excluding transfers and recurring bills, so bills aren't counted twice.
+- **Recurring:** bills and income with how often they happen (weekly, fortnightly, monthly,
+  quarterly or yearly), next due date and a per-month equivalent. Pause, end or delete them.
+  - **Found in your transactions:** a payee with a regular gap and a similar amount (within
+    25%), seen at least 3 times (twice for yearly) and still active, is suggested with **Add** or
+    **Dismiss**. Reference numbers are ignored, so "SPOTIFY P1234" and "SPOTIFY P9876" match.
+    Frequent card spending, like weekly groceries or fuel, can also show up: dismiss what isn't a
+    bill.
+  - **Home** shows what's coming up in the next 14 days.
+
+## Transfers between your accounts
+
+Money out of one of your accounts and **exactly the same amount** into another of your accounts
+within **3 days** is paired as a transfer, so it doesn't count as spending or income. This runs
+on every sync. For older data, use Rules → **Find transfers between my accounts…**, which
+previews the pairs first. If several credits match, the one closest in date is used.
+
+Your decision always wins: unticking "Transfer" on one side un-pairs both sides, and detection
+won't pair them again. A pair is undone automatically if Akahu removes one side. Transfers to
+accounts that aren't connected to Akahu, such as a partner's, can't be paired: mark those
+yourself.
+
+## Dashboard
+
 - **How spending is counted:** refunds offset spending within the same category, so it's net
   spending. Transfers (marked, or in a Transfer-type category) never count. In the uncategorised
   bucket, only money out counts.
 - **Home:** this month's spending and income, overall budget progress, the 3 budgets closest to
-  their limit, a link to uncategorised transactions, recent transactions, balances and sync
-  status.
+  their limit, a link to uncategorised transactions, what's coming up, recent transactions,
+  balances and sync status.
+- **How spending is counted:** refunds offset spending within the same category, so it's net
+  spending. Transfers (marked, or in a Transfer-type category) never count. In the uncategorised
+  bucket, only money out counts.
 
 ## Database changes
 

@@ -124,7 +124,7 @@ describe('navigation', () => {
     mockApi(baseRoutes());
     renderAt('/');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(nav).toHaveTextContent(/Home.*Transactions.*Budgets.*Categories.*Rules/);
+    expect(nav).toHaveTextContent(/Home.*Transactions.*Plan.*Categories.*Rules/);
 
     fireEvent.click(screen.getByRole('link', { name: 'Categories' }));
     expect(await screen.findByRole('heading', { name: 'Categories' })).toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Wand2 } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeftRight, Wand2 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import type { Transaction } from '@finance/shared';
 import { CategorySelect } from '@/components/CategorySelect';
@@ -39,6 +39,11 @@ export function TransactionEditSheet({
   const [isTransfer, setIsTransfer] = useState(false);
   const [tagIds, setTagIds] = useState<number[]>([]);
   const { tags } = useTags();
+  const pair = useQuery({
+    queryKey: ['transaction', t?.transferPairId],
+    queryFn: () => api.transaction(t!.transferPairId!),
+    enabled: !!t?.transferPairId,
+  });
 
   useEffect(() => {
     if (!t) return;
@@ -182,6 +187,16 @@ export function TransactionEditSheet({
               />
               Transfer between my accounts (not spending)
             </label>
+            {t.transferPairId !== null && pair.data && (
+              <p className="text-muted-foreground -mt-2 flex items-start gap-2 text-xs">
+                <ArrowLeftRight className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>
+                  {t.transferSource === 'auto' ? 'Matched automatically with' : 'Paired with'}{' '}
+                  {formatSignedCents(pair.data.amountCents)} in {pair.data.accountName} on{' '}
+                  {dayLabel(pair.data.postedOn)}. Untick to un-pair both.
+                </span>
+              </p>
+            )}
 
             {save.error && <p className="text-destructive text-sm">{save.error.message}</p>}
 

@@ -4,13 +4,15 @@ import {
   budgetInputSchema,
   budgetUpdateSchema,
   monthSchema,
+  totalBudgetSchema,
   type BudgetMonth,
   type Dashboard,
 } from '@finance/shared';
 import { z } from 'zod';
-import { computeBudgetMonth, currentMonth } from '../budgets/budget-calc';
+import { computeBudgetMonth, currentMonth, TOTAL_BUDGET_KEY } from '../budgets/budget-calc';
 import type { Db } from '../db/client';
-import { budgets, categories, transactions } from '../db/schema';
+import { budgetAmounts, budgets, categories, settings, transactions } from '../db/schema';
+import { setSetting } from '../db/settings';
 import { badRequest, conflict, notFound, parse, parseId } from '../lib/http';
 import { listTransactions } from './transactions';
 
@@ -54,16 +56,22 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
       throw conflict('That category already has a budget', 'DUPLICATE_BUDGET');
     }
     const startMonth = body.startMonth ?? currentMonth();
-    const row = db()
-      .insert(budgets)
-      .values({
-        categoryId: body.categoryId,
-        amountCents: body.amountCents,
-        rollover: body.rollover ?? false,
-        startMonth,
-      })
-      .returning({ id: budgets.id })
-      .get();
+    const row = db().transaction((tx) => {
+      const created = tx
+        .insert(budgets)
+        .values({
+          categoryId: body.categoryId,
+          amountCents: body.amountCents,
+          rollover: body.rollover ?? false,
+          startMonth,
+        })
+        .returning({ id: budgets.id })
+        .get();
+      tx.insert(budgetAmounts)
+        .values({ budgetId: created.id, fromMonth: startMonth, amountCents: body.amountCents })
+        .run();
+      return created;
+    });
     return reply
       .code(201)
       .send(budgetFor(db(), row.id, currentMonth() < startMonth ? startMonth : currentMonth()));
@@ -71,19 +79,36 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/budgets/:id', async (req) => {
     const id = parseId((req.params as { id: string }).id);
-    const body = parse(budgetUpdateSchema, req.body);
-    const res = db()
-      .update(budgets)
-      .set({ ...body, updatedAt: now })
-      .where(eq(budgets.id, id))
-      .run();
-    if (res.changes === 0) throw notFound('Budget');
-    const start = db()
-      .select({ s: budgets.startMonth })
-      .from(budgets)
-      .where(eq(budgets.id, id))
-      .get()!.s;
-    return budgetFor(db(), id, currentMonth() < start ? start : currentMonth());
+    const { fromMonth: requestedFrom, ...body } = parse(budgetUpdateSchema, req.body);
+    const current = db().select().from(budgets).where(eq(budgets.id, id)).get();
+    if (!current) throw notFound('Budget');
+    // A new amount applies from the given month (default: this month) onwards; earlier months
+    // keep what they had, so past results and rollover carried in don't change.
+    const fromMonth = [requestedFrom ?? currentMonth(), current.startMonth].sort().at(-1)!;
+
+    db().transaction((tx) => {
+      if (body.amountCents !== undefined) {
+        tx.delete(budgetAmounts)
+          .where(and(eq(budgetAmounts.budgetId, id), gte(budgetAmounts.fromMonth, fromMonth)))
+          .run();
+        tx.insert(budgetAmounts)
+          .values({ budgetId: id, fromMonth, amountCents: body.amountCents })
+          .run();
+      }
+      tx.update(budgets)
+        .set({ ...body, updatedAt: now })
+        .where(eq(budgets.id, id))
+        .run();
+    });
+    return budgetFor(db(), id, currentMonth() < fromMonth ? fromMonth : currentMonth());
+  });
+
+  /** Overall monthly spending limit across everything (null removes it). */
+  app.put('/budgets/total', async (req) => {
+    const { amountCents } = parse(totalBudgetSchema, req.body);
+    if (amountCents === null) db().delete(settings).where(eq(settings.key, TOTAL_BUDGET_KEY)).run();
+    else setSetting(db(), TOTAL_BUDGET_KEY, String(amountCents));
+    return { amountCents };
   });
 
   app.delete('/budgets/:id', async (req, reply) => {

@@ -7,6 +7,10 @@ import {
   budgetMonthSchema,
   budgetStatusSchema,
   dashboardSchema,
+  recurringSchema,
+  recurringSuggestionSchema,
+  transferDetectResultSchema,
+  upcomingItemSchema,
   categorySchema,
   healthResponseSchema,
   ruleSchema,
@@ -24,6 +28,12 @@ import {
   type BudgetStatus,
   type BudgetUpdate,
   type Dashboard,
+  type Recurring,
+  type RecurringInput,
+  type RecurringSuggestion,
+  type RecurringUpdate,
+  type TransferDetectResult,
+  type UpcomingItem,
   type BulkUpdateTransactions,
   type Category,
   type CreateCategory,
@@ -77,7 +87,7 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
   return body;
 }
 
-function send(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) {
+function send(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) {
   return request(path, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -143,6 +153,8 @@ export const api = {
     transactionPageSchema.parse(
       await request(`/transactions${queryString(q as Record<string, string | number>)}`),
     ),
+  transaction: async (id: number): Promise<Transaction> =>
+    transactionSchema.parse(await request(`/transactions/${id}`)),
   updateTransaction: async (id: number, edit: UpdateTransaction): Promise<Transaction> =>
     transactionSchema.parse(await send('PATCH', `/transactions/${id}`, edit)),
   bulkUpdateTransactions: async (body: BulkUpdateTransactions) =>
@@ -160,6 +172,32 @@ export const api = {
   },
   mergeCategory: async (id: number, targetId: number): Promise<Category> =>
     categorySchema.parse(await send('POST', `/categories/${id}/merge`, { targetId })),
+
+  setTotalBudget: async (amountCents: number | null) => {
+    await send('PUT', '/budgets/total', { amountCents });
+  },
+
+  // Recurring bills & income
+  recurring: async (): Promise<Recurring[]> =>
+    recurringSchema.array().parse(await request('/recurring')),
+  createRecurring: async (body: RecurringInput): Promise<Recurring> =>
+    recurringSchema.parse(await send('POST', '/recurring', body)),
+  updateRecurring: async (id: number, body: RecurringUpdate): Promise<Recurring> =>
+    recurringSchema.parse(await send('PATCH', `/recurring/${id}`, body)),
+  deleteRecurring: async (id: number) => {
+    await send('DELETE', `/recurring/${id}`);
+  },
+  recurringSuggestions: async (): Promise<RecurringSuggestion[]> =>
+    recurringSuggestionSchema.array().parse(await request('/recurring/suggestions')),
+  dismissSuggestion: async (matchKey: string) => {
+    await send('POST', '/recurring/suggestions/dismiss', { matchKey });
+  },
+  upcoming: async (days = 30): Promise<UpcomingItem[]> =>
+    upcomingItemSchema.array().parse(await request(`/recurring/upcoming${queryString({ days })}`)),
+
+  // Transfers
+  detectTransfers: async (dryRun: boolean): Promise<TransferDetectResult> =>
+    transferDetectResultSchema.parse(await send('POST', '/transfers/detect', { dryRun })),
 
   // Tags
   tags: async (): Promise<Tag[]> => tagSchema.array().parse(await request('/tags')),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Play, Plus } from 'lucide-react';
+import { ArrowDown, ArrowLeftRight, ArrowUp, Play, Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import type {
   ApplyRulesResult,
@@ -70,6 +70,7 @@ export function RulesPage() {
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [applyOpen, setApplyOpen] = useState(false);
+  const [transfersOpen, setTransfersOpen] = useState(false);
 
   // "Create rule…" from a transaction arrives as ?new=1&field=…&value=…
   useEffect(() => {
@@ -116,6 +117,14 @@ export function RulesPage() {
       <Button variant="outline" className="mb-4 w-full" onClick={() => setApplyOpen(true)}>
         <Play aria-hidden />
         Apply rules to existing transactions…
+      </Button>
+      <Button
+        variant="outline"
+        className="mb-4 -mt-2 w-full"
+        onClick={() => setTransfersOpen(true)}
+      >
+        <ArrowLeftRight aria-hidden />
+        Find transfers between my accounts…
       </Button>
 
       {rules.isPending && (
@@ -181,6 +190,7 @@ export function RulesPage() {
         onApplyNow={() => setApplyOpen(true)}
       />
       <ApplyRulesSheet open={applyOpen} onOpenChange={setApplyOpen} tree={tree} />
+      <FindTransfersSheet open={transfersOpen} onOpenChange={setTransfersOpen} />
     </div>
   );
 }
@@ -631,6 +641,98 @@ function ApplyRulesSheet({
             </SheetFooter>
           </div>
         ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function FindTransfersSheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const [done, setDone] = useState<number | null>(null);
+  const preview = useQuery({
+    queryKey: ['transfers-preview'],
+    queryFn: () => api.detectTransfers(true),
+    enabled: open,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  useEffect(() => {
+    if (open) setDone(null);
+  }, [open]);
+  const apply = useMutation({
+    mutationFn: () => api.detectTransfers(false),
+    onSuccess: async (r) => {
+      setDone(r.pairs.length);
+      await invalidateCategorisation(qc);
+    },
+  });
+  const pairs = preview.data?.pairs ?? [];
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        title="Transfers between your accounts"
+        description="Matches money out of one account with the same amount into another within 3 days, so it isn’t counted as spending or income. New syncs do this automatically."
+      >
+        {done !== null ? (
+          <div className="grid gap-4">
+            <p className="text-sm">
+              Marked {done} pair{done === 1 ? '' : 's'} as transfers.
+            </p>
+            <SheetFooter>
+              <Button onClick={() => onOpenChange(false)}>Close</Button>
+            </SheetFooter>
+          </div>
+        ) : preview.isFetching ? (
+          <p className="text-muted-foreground text-sm">Looking for matching pairs…</p>
+        ) : preview.error ? (
+          <p className="text-destructive text-sm">{preview.error.message}</p>
+        ) : (
+          <div className="grid gap-4">
+            <p className="text-sm font-medium">
+              {pairs.length === 0
+                ? 'No unmatched transfers found.'
+                : `${pairs.length} pair${pairs.length === 1 ? '' : 's'} found:`}
+            </p>
+            {pairs.length > 0 && (
+              <ul className="divide-y rounded-lg border text-sm">
+                {pairs.map((p) => (
+                  <li key={`${p.outId}-${p.inId}`} className="px-3 py-2">
+                    <div className="flex justify-between gap-3">
+                      <span className="truncate">
+                        {p.outAccount} → {p.inAccount}
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatSignedCents(p.amountCents)}
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                      {dayLabel(p.outDate)}
+                      {p.inDate !== p.outDate && ` / ${dayLabel(p.inDate)}`} · {p.description}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {apply.error && <p className="text-destructive text-sm">{apply.error.message}</p>}
+            <SheetFooter>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={pairs.length === 0 || apply.isPending}
+                onClick={() => apply.mutate()}
+              >
+                {apply.isPending ? 'Marking…' : `Mark ${pairs.length} as transfers`}
+              </Button>
+            </SheetFooter>
+          </div>
+        )}
       </SheetContent>
     </Sheet>
   );

@@ -9,6 +9,7 @@ import {
   type TransactionQuery,
 } from '@finance/shared';
 import { recategorise } from '../categorise/categoriser';
+import { setTransferManually } from '../transfers/detect';
 import type { Db } from '../db/client';
 import { accounts, categories, tags, transactionTags, transactions } from '../db/schema';
 import { badRequest, notFound, parse, parseId } from '../lib/http';
@@ -26,6 +27,8 @@ const columns = {
   type: transactions.type,
   isPending: transactions.isPending,
   isTransfer: transactions.isTransfer,
+  transferSource: transactions.transferSource,
+  transferPairId: transactions.transferPairId,
   notes: transactions.notes,
   akahuCategory: transactions.akahuCategory,
   accountId: transactions.accountId,
@@ -118,7 +121,6 @@ function applyEdit(
   db.transaction((tx) => {
     const set: Partial<typeof transactions.$inferInsert> = {};
     if (edit.notes !== undefined) set.notes = edit.notes?.trim() || null;
-    if (edit.isTransfer !== undefined) set.isTransfer = edit.isTransfer;
     if (edit.categoryId !== undefined) {
       Object.assign(
         set,
@@ -156,6 +158,10 @@ function applyEdit(
           .onConflictDoNothing()
           .run();
       }
+    }
+    if (edit.isTransfer !== undefined) {
+      // Your decision; also un-pairs both sides if you say a detected pair isn't a transfer.
+      setTransferManually(tx as unknown as Db, ids, edit.isTransfer);
     }
     if (edit.categoryId === null) recategorise(tx as unknown as Db, { ids });
   });

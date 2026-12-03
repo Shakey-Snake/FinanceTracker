@@ -116,6 +116,13 @@ export const transactions = sqliteTable(
     }),
     // User-owned fields: sync never overwrites these.
     isTransfer: integer('is_transfer', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * Who decided is_transfer: 'auto' (paired by transfer detection) or 'manual' (you).
+     * Detection never overrides a manual decision either way.
+     */
+    transferSource: text('transfer_source', { enum: ['auto', 'manual'] }),
+    /** The matching opposite transaction in your other account (no FK: cleaned up in code). */
+    transferPairId: integer('transfer_pair_id'),
     notes: text('notes'),
     akahuUpdatedAt: text('akahu_updated_at'),
     rawJson: text('raw_json').notNull(),
@@ -175,6 +182,51 @@ export const budgets = sqliteTable('budgets', {
   rollover: integer('rollover', { mode: 'boolean' }).notNull().default(false),
   /** First period (YYYY-MM) the budget applies to; rollover accumulates from here. */
   startMonth: text('start_month').notNull(),
+  createdAt: text('created_at').notNull().default(nowIso),
+  updatedAt: text('updated_at').notNull().default(nowIso),
+});
+
+/**
+ * Amount history, so changing a budget takes effect from a given month without rewriting the
+ * past (which would distort rollover). budgets.amount_cents mirrors the latest entry.
+ */
+export const budgetAmounts = sqliteTable(
+  'budget_amounts',
+  {
+    budgetId: integer('budget_id')
+      .notNull()
+      .references(() => budgets.id, { onDelete: 'cascade' }),
+    fromMonth: text('from_month').notNull(),
+    amountCents: integer('amount_cents').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.budgetId, t.fromMonth] })],
+);
+
+export const RECURRING_FREQUENCIES = [
+  'weekly',
+  'fortnightly',
+  'monthly',
+  'quarterly',
+  'yearly',
+] as const;
+
+export const recurringEvents = sqliteTable('recurring_events', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  /** Signed: bills are negative, income positive. */
+  amountCents: integer('amount_cents').notNull(),
+  frequency: text('frequency', { enum: RECURRING_FREQUENCIES }).notNull(),
+  /** A known occurrence date (NZ, YYYY-MM-DD); later occurrences step from here. */
+  anchorDate: text('anchor_date').notNull(),
+  endDate: text('end_date'),
+  categoryId: integer('category_id').references(() => categories.id, { onDelete: 'set null' }),
+  accountId: integer('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+  /** Normalised merchant/description key used to link past transactions (from detection). */
+  matchKey: text('match_key'),
+  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  source: text('source', { enum: ['manual', 'detected'] })
+    .notNull()
+    .default('manual'),
   createdAt: text('created_at').notNull().default(nowIso),
   updatedAt: text('updated_at').notNull().default(nowIso),
 });

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { BudgetBar } from '@/components/ui/progress';
 import { api } from '@/lib/api';
-import { formatCents, formatSignedCents, monthLabel, thisMonth } from '@/lib/format';
+import { dayLabel, formatCents, formatSignedCents, monthLabel, thisMonth } from '@/lib/format';
 import { keys, useCategories } from '@/lib/queries';
 import { clearOfflineCache } from '@/lib/pwa';
 import { cn } from '@/lib/utils';
@@ -168,6 +168,7 @@ export function HomePage() {
         </CardContent>
       </Card>
 
+      <ComingUp />
       <AccountsCard />
       <SyncCard />
       <ServerFooter />
@@ -229,5 +230,60 @@ function ServerFooter() {
         'Checking server…'
       )}
     </footer>
+  );
+}
+
+function ComingUp() {
+  const upcoming = useQuery({
+    queryKey: [...keys.recurring, 'upcoming', 14],
+    queryFn: () => api.upcoming(14),
+  });
+  const items = upcoming.data ?? [];
+  const bills = -items.filter((i) => i.amountCents < 0).reduce((s, i) => s + i.amountCents, 0);
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <div className="grid gap-1">
+          <CardTitle>Coming up</CardTitle>
+          <CardDescription>
+            Next 14 days{bills > 0 ? ` · ${formatCents(bills)} of bills` : ''}
+          </CardDescription>
+        </div>
+        <Link to="/recurring" className="text-primary text-sm font-medium">
+          {items.length > 0 ? 'Manage' : 'Add bills'}
+        </Link>
+      </CardHeader>
+      <CardContent>
+        {upcoming.isSuccess && items.length === 0 && (
+          <p className="text-muted-foreground text-sm">
+            Nothing scheduled. Add rent, power, subscriptions and pay under Plan → Recurring.
+          </p>
+        )}
+        <ul className="divide-y">
+          {items.slice(0, 5).map((i) => (
+            <li
+              key={`${i.recurringId}-${i.date}`}
+              className="flex items-center justify-between gap-3 py-2"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm">{i.name}</p>
+                <p className="text-muted-foreground text-xs">{dayLabel(i.date)}</p>
+              </div>
+              <span
+                className={cn(
+                  'shrink-0 text-sm tabular-nums',
+                  i.amountCents > 0 && 'text-emerald-600 dark:text-emerald-400',
+                )}
+              >
+                {formatSignedCents(i.amountCents)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {items.length > 5 && (
+          <p className="text-muted-foreground pt-1 text-xs">…and {items.length - 5} more</p>
+        )}
+      </CardContent>
+    </Card>
   );
 }

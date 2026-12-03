@@ -12,7 +12,13 @@ export const budgetInputSchema = z.object({
 });
 export type BudgetInput = z.input<typeof budgetInputSchema>;
 
-export const budgetUpdateSchema = budgetInputSchema.omit({ categoryId: true }).partial();
+export const budgetUpdateSchema = budgetInputSchema
+  .omit({ categoryId: true, startMonth: true })
+  .partial()
+  .extend({
+    /** Month a new amount takes effect (defaults to the current month); earlier months keep theirs. */
+    fromMonth: monthSchema.optional(),
+  });
 export type BudgetUpdate = z.input<typeof budgetUpdateSchema>;
 
 export const budgetStatusSchema = z.object({
@@ -43,8 +49,29 @@ export const budgetMonthSchema = z.object({
   totalSpentCents: z.number().int(),
   /** Spending in categories (or uncategorised) not covered by any budget. */
   unbudgetedSpentCents: z.number().int(),
+  /** Optional overall monthly spending limit (null = not set). */
+  totalBudgetCents: z.number().int().nullable(),
+  /** Sum of this month's category budget amounts (parents counted once). */
+  allocatedCents: z.number().int(),
+  /** All spending this month: budgeted + unbudgeted (transfers excluded). */
+  totalMonthSpentCents: z.number().int(),
+  /** Net spending per expense category this month (key "none" = uncategorised). */
+  spendByCategory: z.record(z.string(), z.number().int()),
+  /** Recurring bills (money out) still due later this month. */
+  upcomingBillsCents: z.number().int(),
+  /**
+   * Expected total spending by month end: spent so far + bills still due + your usual
+   * day-to-day (non-bill) spending rate × days left. Equals actual spending for past months.
+   */
+  projectedMonthSpendCents: z.number().int(),
+  /** The usual day-to-day spending per day used for the projection. */
+  dailyVariableSpendCents: z.number().int(),
 });
 export type BudgetMonth = z.infer<typeof budgetMonthSchema>;
+
+export const totalBudgetSchema = z.object({
+  amountCents: z.number().int().positive().max(1_000_000_000).nullable(),
+});
 
 export const dashboardSchema = z.object({
   month: z.string(),

@@ -37,6 +37,8 @@ export const transactionSchema = z.object({
   type: z.string().nullable(),
   isPending: z.boolean(),
   isTransfer: z.boolean(),
+  transferSource: z.enum(['auto', 'manual']).nullable(),
+  transferPairId: z.number().int().nullable(),
   notes: z.string().nullable(),
   akahuCategory: z.string().nullable(),
   accountId: z.number().int(),

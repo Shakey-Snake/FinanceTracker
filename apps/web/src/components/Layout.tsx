@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { CloudOff, Home, ListFilter, PiggyBank, Receipt, Tags } from 'lucide-react';
-import { NavLink, Outlet } from 'react-router';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 
 const tabs = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/transactions', label: 'Transactions', icon: Receipt, end: false },
-  { to: '/budgets', label: 'Budgets', icon: PiggyBank, end: false },
+  // "Plan" covers budgets, the what-if planner and recurring bills.
+  { to: '/budgets', label: 'Plan', icon: PiggyBank, end: false, also: ['/recurring'] },
   { to: '/categories', label: 'Categories', icon: Tags, end: false },
   { to: '/rules', label: 'Rules', icon: ListFilter, end: false },
 ];
@@ -28,6 +29,7 @@ function useOnline() {
 
 export function Layout() {
   const online = useOnline();
+  const { pathname } = useLocation();
   return (
     <div className="min-h-dvh">
       {!online && (
@@ -47,15 +49,18 @@ export function Layout() {
         className="bg-background/95 supports-[backdrop-filter]:bg-background/80 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"
       >
         <ul className="mx-auto grid max-w-2xl grid-cols-5">
-          {tabs.map(({ to, label, icon: Icon, end }) => (
+          {tabs.map(({ to, label, icon: Icon, end, also }) => (
             <li key={to}>
               <NavLink
                 to={to}
                 end={end}
+                aria-current={also?.some((p) => pathname.startsWith(p)) ? 'page' : undefined}
                 className={({ isActive }) =>
                   cn(
                     'flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors',
-                    isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+                    isActive || also?.some((p) => pathname.startsWith(p))
+                      ? 'text-primary'
+                      : 'text-muted-foreground hover:text-foreground',
                   )
                 }
               >

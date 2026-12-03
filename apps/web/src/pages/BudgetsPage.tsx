@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FlaskConical, Pencil, Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
-import type { BudgetStatus } from '@finance/shared';
+import type { BudgetMonth, BudgetStatus } from '@finance/shared';
 import { PageHeader } from '@/components/Layout';
+import { PlanTabs } from '@/components/PlanTabs';
 import { CategoryDot, CategorySelect } from '@/components/CategorySelect';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -43,6 +44,7 @@ export function BudgetsPage() {
     placeholderData: (prev) => prev,
   });
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [totalOpen, setTotalOpen] = useState(false);
 
   const b = data.data;
   const totalProgress =
@@ -52,15 +54,24 @@ export function BudgetsPage() {
   return (
     <div>
       <PageHeader
-        title="Budgets"
-        subtitle="Monthly, by category. A parent includes its sub-categories."
+        title="Plan"
+        subtitle="Monthly budgets by category. A parent includes its sub-categories."
         actions={
-          <Button size="sm" onClick={() => setEditing({ budget: null })}>
-            <Plus aria-hidden />
-            New
-          </Button>
+          <>
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/budgets/what-if">
+                <FlaskConical aria-hidden />
+                What if
+              </Link>
+            </Button>
+            <Button size="sm" onClick={() => setEditing({ budget: null })}>
+              <Plus aria-hidden />
+              New
+            </Button>
+          </>
         }
       />
+      <PlanTabs />
 
       <div className="mb-4 flex items-center justify-between gap-2">
         <Button
@@ -98,9 +109,20 @@ export function BudgetsPage() {
       {data.isPending && <p className="text-muted-foreground py-8 text-center text-sm">Loading…</p>}
       {data.isError && <p className="text-destructive text-sm">{data.error.message}</p>}
 
+      {b && (
+        <TotalBudgetCard
+          b={b}
+          marker={isCurrent ? b.elapsed : undefined}
+          onEdit={() => setTotalOpen(true)}
+        />
+      )}
+
       {b && b.budgets.length > 0 && (
         <Card className="mb-4 gap-3 py-4">
           <CardContent className="grid gap-2">
+            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+              Category budgets
+            </p>
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm font-medium">
                 {formatCents(b.totalSpentCents)}{' '}
@@ -159,6 +181,11 @@ export function BudgetsPage() {
           ))}
       </ul>
 
+      <TotalBudgetSheet
+        open={totalOpen}
+        onOpenChange={setTotalOpen}
+        current={b?.totalBudgetCents ?? null}
+      />
       <BudgetSheet
         editing={editing}
         tree={tree}
@@ -276,7 +303,7 @@ function BudgetSheet({
   const save = useMutation({
     mutationFn: () =>
       budget
-        ? api.updateBudget(budget.id, { amountCents: cents!, rollover })
+        ? api.updateBudget(budget.id, { amountCents: cents!, rollover, fromMonth: month })
         : api.createBudget({
             categoryId: Number(categoryId),
             amountCents: cents!,
@@ -326,6 +353,12 @@ function BudgetSheet({
                 autoFocus={!!budget}
               />
             </Field>
+            {budget && cents !== null && cents !== budget.amountCents && (
+              <p className="text-muted-foreground -mt-2 text-xs">
+                The new amount applies from {monthLabel(month)} onwards. Earlier months keep their
+                amounts.
+              </p>
+            )}
             <label className="flex items-start gap-3 text-sm">
               <input
                 type="checkbox"
@@ -372,6 +405,152 @@ function BudgetSheet({
           </form>
         </SheetContent>
       )}
+    </Sheet>
+  );
+}
+
+function TotalBudgetCard({
+  b,
+  marker,
+  onEdit,
+}: {
+  b: BudgetMonth;
+  marker?: number;
+  onEdit: () => void;
+}) {
+  if (b.totalBudgetCents === null) {
+    return (
+      <button
+        type="button"
+        onClick={onEdit}
+        className="text-muted-foreground hover:text-foreground mb-4 w-full rounded-xl border border-dashed px-3 py-2.5 text-left text-sm"
+      >
+        Set an overall monthly spending limit{' '}
+        <span className="text-primary font-medium">(total budget)</span>
+      </button>
+    );
+  }
+  const total = b.totalBudgetCents;
+  const left = total - b.totalMonthSpentCents;
+  const unallocated = total - b.allocatedCents;
+  return (
+    <Card className="mb-4 gap-3 py-4">
+      <CardContent className="grid gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            Total budget
+          </p>
+          <Button variant="ghost" size="sm" className="-my-1 h-7" onClick={onEdit}>
+            <Pencil aria-hidden />
+            Edit
+          </Button>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm font-medium">
+            {formatCents(b.totalMonthSpentCents)}{' '}
+            <span className="text-muted-foreground font-normal">of {formatCents(total)}</span>
+          </span>
+          <span
+            className={cn(
+              'text-sm tabular-nums',
+              left < 0 ? 'text-destructive' : 'text-muted-foreground',
+            )}
+          >
+            {remainingText(left)}
+          </span>
+        </div>
+        <BudgetBar
+          value={total > 0 ? b.totalMonthSpentCents / total : 0}
+          marker={marker}
+          label="Total budget used"
+        />
+        <dl className="text-muted-foreground grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+          <dt>Allocated to categories</dt>
+          <dd className="text-right tabular-nums">{formatCents(b.allocatedCents)}</dd>
+          <dt>{unallocated >= 0 ? 'Not yet allocated' : 'Over-allocated by'}</dt>
+          <dd
+            className={cn(
+              'text-right tabular-nums',
+              unallocated < 0 && 'text-destructive font-medium',
+            )}
+          >
+            {formatCents(Math.abs(unallocated))}
+          </dd>
+          {b.upcomingBillsCents > 0 && (
+            <>
+              <dt>Bills still due this month</dt>
+              <dd className="text-right tabular-nums">{formatCents(b.upcomingBillsCents)}</dd>
+            </>
+          )}
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TotalBudgetSheet({
+  open,
+  onOpenChange,
+  current,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  current: number | null;
+}) {
+  const qc = useQueryClient();
+  const [amount, setAmount] = useState('');
+  useEffect(() => {
+    if (open) setAmount(current !== null ? centsToDollarInput(current) : '');
+  }, [open, current]);
+  const cents = parseDollarsToCents(amount);
+  const save = useMutation({
+    mutationFn: (value: number | null) => api.setTotalBudget(value),
+    onSuccess: async () => {
+      await invalidateCategorisation(qc);
+      onOpenChange(false);
+    },
+  });
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        title="Total budget"
+        description="One limit for everything you spend in a month, budgeted or not (transfers excluded)."
+      >
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (cents) save.mutate(cents);
+          }}
+        >
+          <Field label="Monthly total ($)" htmlFor="total-amount">
+            <Input
+              id="total-amount"
+              inputMode="decimal"
+              placeholder="e.g. 4000"
+              value={amount}
+              autoFocus
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </Field>
+          {save.error && <p className="text-destructive text-sm">{save.error.message}</p>}
+          <SheetFooter>
+            {current !== null && (
+              <Button
+                type="button"
+                variant="outline"
+                className="text-destructive"
+                onClick={() => save.mutate(null)}
+              >
+                Remove
+              </Button>
+            )}
+            <Button type="submit" disabled={!cents || save.isPending}>
+              {save.isPending ? 'Saving…' : 'Save'}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
     </Sheet>
   );
 }

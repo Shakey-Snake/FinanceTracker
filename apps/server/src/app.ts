@@ -13,6 +13,7 @@ import { accountRoutes } from './routes/accounts';
 import { budgetRoutes } from './routes/budgets';
 import { categoryRoutes } from './routes/categories';
 import { healthRoutes } from './routes/health';
+import { recurringRoutes } from './routes/recurring';
 import { ruleRoutes } from './routes/rules';
 import { syncRoutes } from './routes/sync';
 import { tagRoutes } from './routes/tags';
@@ -142,6 +143,7 @@ export async function buildApp({
       await api.register(transactionRoutes);
       await api.register(tagRoutes);
       await api.register(budgetRoutes);
+      await api.register(recurringRoutes);
       // Unknown /api routes must 404 as JSON, never fall through to the SPA.
       api.setNotFoundHandler((req, reply) => {
         reply.code(404).send({ error: 'Not Found', path: req.url });

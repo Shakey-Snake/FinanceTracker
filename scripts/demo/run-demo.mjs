@@ -125,7 +125,40 @@ async function seed() {
   });
   await call('POST', '/rules/apply', { dryRun: false });
   await call('POST', '/tags', { name: 'Tax deductible', colour: '#16a34a' });
-  console.log('[demo] seeded budgets, rules and a tag');
+  await call('POST', '/rules', {
+    matchField: 'description',
+    matchType: 'contains',
+    matchValue: 'rent',
+    categoryId: id('Rent'),
+  });
+  await call('POST', '/rules/apply', { dryRun: false });
+  await call('POST', '/budgets', { categoryId: id('Rent'), amountCents: 280000 });
+  await call('PUT', '/budgets/total', { amountCents: 400000 });
+  // Accept what recurring detection finds in the fake history (rent, pay, subscriptions, power).
+  // Only the genuine bills/income; frequent card spending (fuel, cafes) is also suggested as
+  // "weekly", which is what the Dismiss button is for.
+  const genuine = /rent|salary|netflix|spotify|mercury/;
+  const suggestions = (await call('GET', '/recurring/suggestions')).filter((s) =>
+    genuine.test(s.matchKey),
+  );
+  for (const s of suggestions) {
+    // "RENT 12 SMITH ST AP" -> "Rent", "ACME LTD SALARY" -> "Acme Ltd Salary".
+    const name = s.name
+      .replace(/\s+\d.*$/, '')
+      .toLowerCase()
+      .replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+    await call('POST', '/recurring', {
+      name,
+      amountCents: s.amountCents,
+      frequency: s.frequency,
+      anchorDate: s.nextDate,
+      categoryId: s.categoryId,
+      accountId: s.accountId,
+      matchKey: s.matchKey,
+      source: 'detected',
+    });
+  }
+  console.log('[demo] seeded budgets, a total budget, rules, recurring items and a tag');
 }
 
 const shutdown = () => {

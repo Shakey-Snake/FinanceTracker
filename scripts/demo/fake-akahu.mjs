@@ -33,6 +33,7 @@ const SHAPES = [
   ['TRANSFER TO 12-3456-0000001-50', null, -500, null, 14, 'acc_1'],
   ['TRANSFER FROM 12-3456-0000001-00', null, 500, null, 14, 'acc_2'],
   ['INTEREST CREDIT', null, 12.4, null, 30, 'acc_2'],
+  ['RENT 12 SMITH ST AP', null, -650, null, 7, 'acc_1'],
 ];
 
 const accounts = [
