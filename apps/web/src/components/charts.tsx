@@ -20,7 +20,7 @@ const axisTick = { fill: 'var(--chart-axis)', fontSize: 11 };
 
 function TooltipBox({ children }: { children: React.ReactNode }) {
   return (
-    <div className="bg-popover text-popover-foreground rounded-md border bg-white px-2.5 py-1.5 text-xs shadow-md dark:bg-neutral-900">
+    <div className="bg-card text-card-foreground rounded-md border px-2.5 py-1.5 text-xs shadow-md">
       {children}
     </div>
   );

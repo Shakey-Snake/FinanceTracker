@@ -49,7 +49,7 @@ export function PlanTabs() {
   );
 }
 
-/** Set-up views: categories (and tags), rules. */
+/** Set-up views: categories (and tags), rules, settings. */
 export function ManageTabs() {
   return (
     <Segmented
@@ -57,6 +57,7 @@ export function ManageTabs() {
       items={[
         { to: '/categories', label: 'Categories & tags' },
         { to: '/rules', label: 'Rules' },
+        { to: '/settings', label: 'Settings' },
       ]}
     />
   );

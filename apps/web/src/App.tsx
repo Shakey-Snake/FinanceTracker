@@ -7,6 +7,7 @@ import { CategoriesPage } from '@/pages/CategoriesPage';
 import { HomePage } from '@/pages/HomePage';
 import { RecurringPage } from '@/pages/RecurringPage';
 import { RulesPage } from '@/pages/RulesPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import { TransactionsPage } from '@/pages/TransactionsPage';
 import { WhatIfPage } from '@/pages/WhatIfPage';
 
@@ -50,6 +51,7 @@ export default function App() {
           />
           <Route path="categories" element={<CategoriesPage />} />
           <Route path="rules" element={<RulesPage />} />
+          <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<HomePage />} />
         </Route>
       </Routes>

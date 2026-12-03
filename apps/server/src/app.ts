@@ -7,6 +7,8 @@ import { registerAuth } from './auth/plugin';
 import type { AppConfig } from './config';
 import { openDb, runMigrations, type DbHandle } from './db/client';
 import { webDistDir } from './paths';
+import { alertsAfterSync } from './push/alerts';
+import { PushService, webPushSender, type PushSender } from './push/service';
 import { seedDefaultCategories } from './categorise/seed';
 import { registerErrorHandler } from './lib/http';
 import { accountRoutes } from './routes/accounts';
@@ -14,6 +16,7 @@ import { budgetRoutes } from './routes/budgets';
 import { categoryRoutes } from './routes/categories';
 import { healthRoutes } from './routes/health';
 import { insightRoutes } from './routes/insights';
+import { pushRoutes } from './routes/push';
 import { recurringRoutes } from './routes/recurring';
 import { ruleRoutes } from './routes/rules';
 import { syncRoutes } from './routes/sync';
@@ -29,6 +32,7 @@ declare module 'fastify' {
     appVersion: string;
     /** null when Akahu tokens aren't configured. */
     syncService: SyncService | null;
+    pushService: PushService;
   }
 }
 
@@ -43,6 +47,8 @@ export interface BuildAppOptions {
   akahuClient?: AkahuClient;
   /** Require a signed-in session (and the CSRF header) on /api. Tests may turn this off. */
   requireAuth?: boolean;
+  /** Override how push messages are sent (tests). */
+  pushSender?: PushSender;
 }
 
 export async function buildApp({
@@ -52,6 +58,7 @@ export async function buildApp({
   startScheduler = config.env !== 'test',
   akahuClient,
   requireAuth = true,
+  pushSender = webPushSender,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     // `tailscale serve` (or any local reverse proxy) connects from loopback; trust its
@@ -84,12 +91,21 @@ export async function buildApp({
           baseUrl: config.akahu.baseUrl,
         })
       : undefined);
+  const pushService = new PushService(dbHandle.db, pushSender, config.vapidSubject);
   const syncService = client
     ? new SyncService({
         db: dbHandle.db,
         client,
         options: { backfillDays: config.sync.backfillDays, overlapDays: config.sync.overlapDays },
         log: syncLog,
+        // After each sync: large transactions, budget thresholds, low-balance forecast.
+        afterSync: async (addedIds) => {
+          // With no device subscribed, don't evaluate (or mark as sent) anything.
+          if (!pushService.hasSubscribers()) return;
+          for (const alert of alertsAfterSync(dbHandle.db, addedIds)) {
+            await pushService.sendToAll(alert);
+          }
+        },
       })
     : null;
 
@@ -97,6 +113,7 @@ export async function buildApp({
   app.decorate('dbHandle', dbHandle);
   app.decorate('appVersion', process.env.npm_package_version ?? '0.1.0');
   app.decorate('syncService', syncService);
+  app.decorate('pushService', pushService);
 
   let stopScheduler: (() => Promise<void>) | undefined;
   if (syncService && startScheduler && config.sync.cron) {
@@ -146,6 +163,7 @@ export async function buildApp({
       await api.register(budgetRoutes);
       await api.register(recurringRoutes);
       await api.register(insightRoutes);
+      await api.register(pushRoutes);
       // Unknown /api routes must 404 as JSON, never fall through to the SPA.
       api.setNotFoundHandler((req, reply) => {
         reply.code(404).send({ error: 'Not Found', path: req.url });

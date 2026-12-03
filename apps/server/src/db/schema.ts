@@ -231,6 +231,17 @@ export const recurringEvents = sqliteTable('recurring_events', {
   updatedAt: text('updated_at').notNull().default(nowIso),
 });
 
+/** Devices that asked for push notifications (one row per browser/phone). */
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  userAgent: text('user_agent'),
+  createdAt: text('created_at').notNull().default(nowIso),
+  lastSuccessAt: text('last_success_at'),
+});
+
 export const sessions = sqliteTable('sessions', {
   /** HMAC-SHA256 of the cookie token; the raw token is never stored. */
   id: text('id').primaryKey(),

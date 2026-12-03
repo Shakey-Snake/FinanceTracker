@@ -8,6 +8,8 @@ import {
   budgetStatusSchema,
   dashboardSchema,
   forecastSchema,
+  pushConfigSchema,
+  pushResultSchema,
   netWorthSchema,
   reportsSchema,
   recurringSchema,
@@ -32,6 +34,9 @@ import {
   type BudgetUpdate,
   type Dashboard,
   type Forecast,
+  type PushConfig,
+  type PushPrefs,
+  type PushSubscribe,
   type NetWorth,
   type Reports,
   type Recurring,
@@ -211,6 +216,19 @@ export const api = {
     netWorthSchema.parse(await request(`/networth${queryString({ months })}`)),
   reports: async (month: string, months = 6): Promise<Reports> =>
     reportsSchema.parse(await request(`/reports${queryString({ month, months })}`)),
+
+  // Push notifications
+  pushConfig: async (): Promise<PushConfig> => pushConfigSchema.parse(await request('/push')),
+  pushSubscribe: async (sub: PushSubscribe) => {
+    await send('POST', '/push/subscribe', sub);
+  },
+  pushUnsubscribe: async (endpoint: string) => {
+    await send('POST', '/push/unsubscribe', { endpoint });
+  },
+  setPushPrefs: async (prefs: PushPrefs) => {
+    await send('PUT', '/push/prefs', prefs);
+  },
+  pushTest: async () => pushResultSchema.parse(await send('POST', '/push/test')),
 
   // Transfers
   detectTransfers: async (dryRun: boolean): Promise<TransferDetectResult> =>

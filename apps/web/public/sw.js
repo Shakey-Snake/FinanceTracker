@@ -8,7 +8,7 @@
  *
  * Cached API data is deleted when you tap "Lock" (see src/lib/pwa.ts).
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE_PREFIX = 'finance-tracker-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${VERSION}`;
 const ASSET_CACHE = `${CACHE_PREFIX}assets`;
@@ -116,4 +116,42 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(networkFirst(request, SHELL_CACHE, () => Response.error()));
+});
+
+// --- Push notifications ------------------------------------------------------------------
+// The server sends { title, body, url, tag } (encrypted end to end by the Web Push protocol).
+
+self.addEventListener('push', (event) => {
+  let data = { title: 'Finance Tracker', body: '', url: '/', tag: 'general' };
+  try {
+    data = { ...data, ...event.data.json() };
+  } catch {
+    /* not JSON: show the defaults */
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      tag: data.tag,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { url: data.url },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      // Reuse an open window if there is one.
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.navigate(url);
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(url);
+    }),
+  );
 });

@@ -15,6 +15,7 @@ export const keys = {
   forecast: ['forecast'] as const,
   networth: ['networth'] as const,
   reports: ['reports'] as const,
+  push: ['push'] as const,
   transactions: ['transactions'] as const,
   syncStatus: ['sync-status'] as const,
 };

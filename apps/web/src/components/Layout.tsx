@@ -16,7 +16,13 @@ const tabs = [
   },
   { to: '/reports', label: 'Reports', icon: ChartColumn, end: false },
   // Set-up: categories, tags and rules.
-  { to: '/categories', label: 'Manage', icon: SlidersHorizontal, end: false, also: ['/rules'] },
+  {
+    to: '/categories',
+    label: 'Manage',
+    icon: SlidersHorizontal,
+    end: false,
+    also: ['/rules', '/settings'],
+  },
 ];
 
 function useOnline() {

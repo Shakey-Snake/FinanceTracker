@@ -13,6 +13,10 @@ dist/
 *.tsbuildinfo
 coverage/
 
+# Playwright output (screenshots of failures can contain real bank data)
+test-results/
+playwright-report/
+
 # Logs
 *.log
 npm-debug.log*

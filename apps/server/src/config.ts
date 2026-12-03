@@ -19,6 +19,8 @@ const envSchema = z.object({
   SYNC_CRON: z.string().default('15 */2 * * *'),
   SYNC_BACKFILL_DAYS: z.coerce.number().int().min(1).max(3650).default(730),
   SYNC_OVERLAP_DAYS: z.coerce.number().int().min(0).max(365).default(14),
+  /** Contact for push services (Apple requires a mailto: or https: URL). */
+  VAPID_SUBJECT: z.string().default('mailto:noreply@example.com'),
 });
 
 export interface AppConfig {
@@ -29,6 +31,7 @@ export interface AppConfig {
   dbPath: string;
   sessionSecret: string;
   akahu: { appToken: string; userToken: string; baseUrl: string } | null;
+  vapidSubject: string;
   sync: {
     /** null = scheduled sync disabled. */
     cron: string | null;
@@ -73,6 +76,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
             baseUrl: env.AKAHU_BASE_URL,
           }
         : null,
+    vapidSubject: env.VAPID_SUBJECT,
     sync: {
       cron: syncCron,
       backfillDays: env.SYNC_BACKFILL_DAYS,

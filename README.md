@@ -4,7 +4,7 @@ A self-hosted personal finance tracker (PocketSmith-style) that pulls live ASB d
 [Akahu](https://developers.akahu.nz), runs on your PC, and works on your phone as a PWA.
 
 The full plan and the build phases are in [FINANCE_TRACKER_PLAN.md](FINANCE_TRACKER_PLAN.md).
-**Current status: Phase 5 (balance forecast, reports and net worth).**
+**Current status: Phase 6 (dark mode, push notifications, browser smoke tests).**
 
 ## Stack
 
@@ -180,21 +180,22 @@ log in.
 
 ## Scripts (run from repo root)
 
-| Script                                    | What it does                                                       |
-| ----------------------------------------- | ------------------------------------------------------------------ |
-| `npm run dev`                             | Server + web in watch mode                                         |
-| `npm run build`                           | Build web (`apps/web/dist`) then server (`apps/server/dist`)       |
-| `npm start`                               | Run the production build on `PORT` (default 3000)                  |
-| `npm test` / `npm run test:watch`         | Vitest across all packages                                         |
-| `npm run typecheck`                       | `tsc` in every workspace                                           |
-| `npm run lint`                            | ESLint                                                             |
-| `npm run format` / `npm run format:check` | Prettier                                                           |
-| `npm run db:generate`                     | Create a new Drizzle migration from `apps/server/src/db/schema.ts` |
-| `npm run db:migrate`                      | Apply migrations manually (the server also does it at startup)     |
-| `npm run sync` (`-- --refresh`)           | Run one Akahu sync from the command line                           |
-| `npm run set-pin`                         | Set or change the unlock PIN (signs out all devices)               |
-| `npm run demo`                            | Build, then run with fake Akahu data on http://localhost:3001      |
-| `npm run icons`                           | Regenerate the app icons in `apps/web/public/icons`                |
+| Script                                    | What it does                                                         |
+| ----------------------------------------- | -------------------------------------------------------------------- |
+| `npm run dev`                             | Server + web in watch mode                                           |
+| `npm run build`                           | Build web (`apps/web/dist`) then server (`apps/server/dist`)         |
+| `npm start`                               | Run the production build on `PORT` (default 3000)                    |
+| `npm test` / `npm run test:watch`         | Vitest across all packages                                           |
+| `npm run typecheck`                       | `tsc` in every workspace                                             |
+| `npm run lint`                            | ESLint                                                               |
+| `npm run format` / `npm run format:check` | Prettier                                                             |
+| `npm run db:generate`                     | Create a new Drizzle migration from `apps/server/src/db/schema.ts`   |
+| `npm run db:migrate`                      | Apply migrations manually (the server also does it at startup)       |
+| `npm run sync` (`-- --refresh`)           | Run one Akahu sync from the command line                             |
+| `npm run set-pin`                         | Set or change the unlock PIN (signs out all devices)                 |
+| `npm run demo`                            | Build, then run with fake Akahu data on http://localhost:3001        |
+| `npm run icons`                           | Regenerate the app icons in `apps/web/public/icons`                  |
+| `npm run test:e2e`                        | Build, then run the browser smoke tests against your real Akahu data |
 
 ## Akahu sync
 
@@ -231,7 +232,7 @@ Money is stored as integer cents. `posted_on` holds the NZ calendar date.
 ## Transactions, categories and rules
 
 The bottom navigation has five tabs: **Home**, **Transactions**, **Plan** (Budgets, Recurring,
-Forecast), **Reports** (spending, trends, net worth) and **Manage** (Categories & tags, Rules).
+Forecast), **Reports** (spending, trends, net worth) and **Manage** (Categories & tags, Rules, Settings).
 
 - **Transactions:** an infinite-scrolling list grouped by day.
   - Search covers description, merchant and notes.
@@ -354,6 +355,60 @@ Pick a month with the arrows at the top. Transfers between your accounts are nev
 
 Every chart has a **Table** button with the same numbers. Chart colours are validated for
 colour-blind readers and have separate light and dark-mode steps.
+
+## Dark mode
+
+Manage → Settings → **Appearance**: System (follows your phone or computer), Light or Dark. The
+choice is saved on each device. It's applied before the page draws, so dark mode never flashes
+light on start. Chart colours have their own dark-mode steps.
+
+## Push notifications
+
+Manage → Settings → **Notifications** → **Turn on for this device**. Each phone or computer
+subscribes separately. After every sync, the server checks for:
+
+- **Large purchases:** new money out of at least the amount you set (default $200). It sends up to
+  3 alerts, then a summary.
+- **Budgets:** once at 85% and once when used up, per budget per month.
+- **Low balance:** when the forecast shows a balance dropping below your Forecast alert within 14
+  days. It warns once, again if the date gets earlier, and with a weekly reminder while it still
+  applies.
+
+Each alert fires once. Tap a notification to open the relevant page. Turn off **Show amounts and
+merchants** if you'd rather your lock screen just said "Large purchase". **Send a test** checks
+your setup. Nothing is evaluated while no device is subscribed.
+
+**Requirements:**
+
+- Push needs HTTPS: on your phone, use the Tailscale address. On the PC itself, http://localhost
+  works.
+- **iPhone (iOS 16.4+):** add the app to your Home Screen first, then open it from there to turn
+  notifications on.
+- If iPhone notifications don't arrive, set `VAPID_SUBJECT=mailto:you@example.com` in `.env` (Apple
+  wants a real contact) and restart.
+
+Messages travel through your browser maker's push service (Google, Apple or Mozilla), encrypted
+end to end with the Web Push standard. The server creates its own signing keys on first use and
+keeps them in the database.
+
+## Browser smoke tests (Playwright)
+
+```powershell
+npm run test:e2e
+```
+
+This builds the app and runs 9 short browser tests at phone size: sign-in, sync status,
+transactions, Manage, Plan (a budget, What if, recurring, forecast), Reports, dark mode and Lock.
+They run against your **real Akahu account**, but safely:
+
+- **Separate database:** a fresh `data/e2e.db` on port 3002, with a random PIN generated for each
+  run. Your `data/finance.db` is never opened.
+- **Read-only:** one normal sync reads from Akahu. It never asks the bank for a refresh.
+- **Not tied to your numbers:** the tests check that things work, not specific amounts.
+- **No saved traces:** traces and videos are off. A failing test saves a screenshot to
+  `test-results/`, which is gitignored but can show real balances. Delete it when you're done.
+
+The first run downloads Playwright's Chromium (`npx playwright install chromium`).
 
 ## Transfers between your accounts
 

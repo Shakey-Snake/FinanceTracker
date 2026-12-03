@@ -10,12 +10,22 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['apps/server/**/*.ts', 'packages/**/*.ts', '*.{js,ts}', 'scripts/**/*.{js,mjs}'],
+    files: [
+      'apps/server/**/*.ts',
+      'packages/**/*.ts',
+      '*.{js,ts}',
+      'scripts/**/*.{js,mjs}',
+      'e2e/**/*.ts',
+    ],
     languageOptions: { globals: globals.node },
   },
   {
     files: ['apps/web/public/sw.js'],
     languageOptions: { globals: globals.serviceworker },
+  },
+  {
+    files: ['apps/web/public/theme-init.js'],
+    languageOptions: { globals: globals.browser },
   },
   {
     files: ['apps/web/**/*.{ts,tsx}'],

@@ -41,6 +41,8 @@ export interface SyncServiceDeps {
   options?: Partial<SyncOptions>;
   now?: () => Date;
   log?: SyncLogger;
+  /** Runs after a successful sync with the ids of newly added settled transactions. */
+  afterSync?: (addedIds: number[]) => Promise<void> | void;
 }
 
 export interface RunSyncParams {
@@ -72,6 +74,7 @@ export class SyncService {
   private readonly opts: SyncOptions;
   private readonly now: () => Date;
   private readonly log: SyncLogger;
+  private readonly afterSync?: (addedIds: number[]) => Promise<void> | void;
 
   constructor(deps: SyncServiceDeps) {
     this.db = deps.db;
@@ -79,6 +82,7 @@ export class SyncService {
     this.opts = { ...defaultSyncOptions, ...deps.options };
     this.now = deps.now ?? (() => new Date());
     this.log = deps.log ?? silentLogger;
+    this.afterSync = deps.afterSync;
   }
 
   /**
@@ -106,14 +110,19 @@ export class SyncService {
       const settled = await this.client.getTransactions({ start: windowStart, end: windowEnd });
       const pending = await this.client.getPendingTransactions();
 
+      const addedIds: number[] = [];
       const counts = this.db.transaction((tx) =>
-        this.applyChanges(tx as unknown as Db, {
-          akahuAccounts,
-          settled,
-          pending,
-          windowStart,
-          syncedAt: startedAt,
-        }),
+        this.applyChanges(
+          tx as unknown as Db,
+          {
+            akahuAccounts,
+            settled,
+            pending,
+            windowStart,
+            syncedAt: startedAt,
+          },
+          addedIds,
+        ),
       );
 
       this.db
@@ -132,6 +141,12 @@ export class SyncService {
       this.log.info(
         `Sync ${logId} (${kind}) ok: ${counts.accounts} accounts, +${counts.added} ~${counts.updated} -${counts.removed}, ${counts.pending} pending`,
       );
+      // Notifications etc. must never turn a good sync into a failed one.
+      try {
+        await this.afterSync?.(addedIds);
+      } catch (err) {
+        this.log.warn(`After-sync step failed: ${(err as Error).message}`);
+      }
     } catch (err) {
       const { code, message } = classifyError(err);
       this.db
@@ -221,6 +236,8 @@ export class SyncService {
       windowStart: string;
       syncedAt: Date;
     },
+    /** Collects ids of newly added settled transactions. */
+    addedIds: number[] = [],
   ): Counts {
     const syncedAtIso = input.syncedAt.toISOString();
     const counts: Counts = {
@@ -310,6 +327,7 @@ export class SyncService {
           .returning({ id: transactions.id })
           .get();
         touched.push(inserted.id);
+        addedIds.push(inserted.id);
         counts.added++;
       } else if (existing.rawJson !== rawJson) {
         db.update(transactions)
