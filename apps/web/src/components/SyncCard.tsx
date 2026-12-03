@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { api, ApiError } from '@/lib/api';
@@ -38,7 +39,11 @@ export function SyncCard() {
       <CardContent className="space-y-3">
         {s && !s.configured && (
           <p className="text-muted-foreground text-sm">
-            Add your Akahu tokens to <code>.env</code> and restart the server to enable sync.
+            Connect your Akahu account in{' '}
+            <Link to="/settings" className="text-primary underline-offset-4 hover:underline">
+              Manage → Settings
+            </Link>{' '}
+            to see your bank accounts.
           </p>
         )}
 

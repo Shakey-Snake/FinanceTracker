@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Lock, Tags, Wallet } from 'lucide-react';
 import { Link } from 'react-router';
 import { AccountsCard } from '@/components/AccountsCard';
@@ -10,7 +10,7 @@ import { BudgetBar } from '@/components/ui/progress';
 import { api } from '@/lib/api';
 import { dayLabel, formatCents, formatSignedCents, monthLabel, thisMonth } from '@/lib/format';
 import { keys, useCategories } from '@/lib/queries';
-import { clearOfflineCache } from '@/lib/pwa';
+import { useSignOut } from '@/lib/use-sign-out';
 import { cn } from '@/lib/utils';
 import { BudgetRow } from '@/pages/BudgetsPage';
 
@@ -193,17 +193,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'po
 }
 
 function LockButton() {
-  const qc = useQueryClient();
-  const logout = useMutation({
-    mutationFn: async () => {
-      await api.logout();
-      await clearOfflineCache();
-    },
-    onSettled: async () => {
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.auth[0] });
-      await qc.invalidateQueries({ queryKey: keys.auth });
-    },
-  });
+  const logout = useSignOut();
   return (
     <Button variant="ghost" size="sm" onClick={() => logout.mutate()} disabled={logout.isPending}>
       <Lock aria-hidden />

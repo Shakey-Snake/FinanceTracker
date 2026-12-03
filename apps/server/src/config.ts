@@ -30,7 +30,10 @@ export interface AppConfig {
   /** Absolute path to the SQLite file, or ':memory:'. */
   dbPath: string;
   sessionSecret: string;
+  /** The tokens in .env (used by the first person only), or null. */
   akahu: { appToken: string; userToken: string; baseUrl: string } | null;
+  /** Akahu API base for everyone, including tokens people save in the app. */
+  akahuBaseUrl: string;
   vapidSubject: string;
   sync: {
     /** null = scheduled sync disabled. */
@@ -76,6 +79,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
             baseUrl: env.AKAHU_BASE_URL,
           }
         : null,
+    akahuBaseUrl: env.AKAHU_BASE_URL,
     vapidSubject: env.VAPID_SUBJECT,
     sync: {
       cron: syncCron,

@@ -23,6 +23,7 @@
     "db:migrate": "npm run db:migrate -w @finance/server",
     "sync": "npm run sync -w @finance/server --",
     "set-pin": "npm run set-pin -w @finance/server --",
+    "users": "npm run users -w @finance/server --",
     "demo": "npm run build && node scripts/demo/run-demo.mjs",
     "icons": "node scripts/generate-icons.mjs",
     "test:e2e": "npm run build && playwright test"

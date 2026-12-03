@@ -50,6 +50,13 @@
       "when": 1796282220403,
       "tag": "0006_boring_triton",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796319789197,
+      "tag": "0007_drop_legacy_sessions",
+      "breakpoints": true
     }
   ]
 }

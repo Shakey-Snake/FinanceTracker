@@ -21,7 +21,9 @@ const daysAgo = (n: number) => {
   return d.toISOString();
 };
 // Today's date at midnight UTC = midday NZ: always this NZ month and never in the future.
-const todayIso = () => `${nzDate(new Date())}T00:00:00.000Z`;
+// A moment ago, not midnight UTC on today's NZ date: before 1pm NZ time that is still in the
+// future, and the sync (which fetches up to now) would skip it.
+const todayIso = () => new Date(Date.now() - 1000).toISOString();
 
 const sub = (n = 1) => ({
   endpoint: `https://push.example.com/send/device-${n}`,

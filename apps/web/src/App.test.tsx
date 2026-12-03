@@ -114,7 +114,7 @@ describe('Home', () => {
       'GET /sync/status': () => statusBody({ configured: false, schedule: null }),
     });
     renderAt('/');
-    expect(await screen.findByText(/add your akahu tokens/i)).toBeInTheDocument();
+    expect(await screen.findByText(/connect your akahu account in/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sync now/i })).toBeDisabled();
   });
 });

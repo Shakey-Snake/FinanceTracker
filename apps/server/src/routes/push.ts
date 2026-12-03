@@ -30,6 +30,7 @@ export const pushRoutes: FastifyPluginAsync = async (app) => {
       .values(values)
       .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: values })
       .run();
+    if (req.userId !== null) app.workspaces.forgetDeviceForOthers(req.userId, sub.endpoint);
     return reply.code(201).send({ devices: devices() });
   });
 
@@ -37,6 +38,22 @@ export const pushRoutes: FastifyPluginAsync = async (app) => {
     const { endpoint } = parse(z.object({ endpoint: z.string().max(1000) }), req.body);
     db().delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).run();
     return { devices: devices() };
+  });
+
+  /**
+   * Called after signing in on a device that's subscribed to notifications: stop sending anyone
+   * else's alerts to it (it may have been someone else's phone a moment ago).
+   */
+  app.post('/push/claim', async (req) => {
+    const { endpoint } = parse(z.object({ endpoint: z.string().max(1000) }), req.body);
+    if (req.userId !== null) app.workspaces.forgetDeviceForOthers(req.userId, endpoint);
+    // Whether it's subscribed to this person's alerts (if not, the browser drops the old one).
+    const mine = !!db()
+      .select({ id: pushSubscriptions.id })
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.endpoint, endpoint))
+      .get();
+    return { devices: devices(), mine };
   });
 
   app.put('/push/prefs', async (req) => {

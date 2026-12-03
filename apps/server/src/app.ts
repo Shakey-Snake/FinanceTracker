@@ -2,14 +2,12 @@ import fs from 'node:fs';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
-import { AkahuClient } from './akahu/client';
+import type { AkahuClient } from './akahu/client';
 import { registerAuth } from './auth/plugin';
 import type { AppConfig } from './config';
-import { openDb, runMigrations, type DbHandle } from './db/client';
+import type { DbHandle } from './db/client';
 import { webDistDir } from './paths';
-import { alertsAfterSync } from './push/alerts';
-import { PushService, webPushSender, type PushSender } from './push/service';
-import { seedDefaultCategories } from './categorise/seed';
+import { webPushSender, type PushSender, type PushService } from './push/service';
 import { registerErrorHandler } from './lib/http';
 import { accountRoutes } from './routes/accounts';
 import { budgetRoutes } from './routes/budgets';
@@ -23,14 +21,20 @@ import { syncRoutes } from './routes/sync';
 import { tagRoutes } from './routes/tags';
 import { transactionRoutes } from './routes/transactions';
 import { startSyncScheduler } from './sync/scheduler';
-import { SyncService, type SyncLogger } from './sync/sync-service';
+import type { SyncLogger, SyncService } from './sync/sync-service';
+import { Registry, registryPaths } from './users/registry';
+import { Workspaces } from './users/workspaces';
 
 declare module 'fastify' {
   interface FastifyInstance {
     config: AppConfig;
+    /** Everyone who can sign in; null when sign-in is turned off (tests). */
+    registry: Registry | null;
+    workspaces: Workspaces;
+    /** The signed-in person's database (inside a request; the only one when sign-in is off). */
     dbHandle: DbHandle;
     appVersion: string;
-    /** null when Akahu tokens aren't configured. */
+    /** The signed-in person's sync, or null when they haven't connected Akahu. */
     syncService: SyncService | null;
     pushService: PushService;
   }
@@ -43,7 +47,7 @@ export interface BuildAppOptions {
   logger?: boolean;
   /** Run the cron sync schedule. Defaults to true outside tests. */
   startScheduler?: boolean;
-  /** Override the Akahu client (tests). */
+  /** Override the Akahu client (tests): used for everyone with Akahu tokens. */
   akahuClient?: AkahuClient;
   /** Require a signed-in session (and the CSRF header) on /api. Tests may turn this off. */
   requireAuth?: boolean;
@@ -73,56 +77,38 @@ export async function buildApp({
       : false,
   });
 
-  const dbHandle = openDb(config.dbPath);
-  runMigrations(dbHandle.db);
-  seedDefaultCategories(dbHandle.db);
-
   const syncLog: SyncLogger = {
     info: (m) => app.log.info(m),
     warn: (m) => app.log.warn(m),
     error: (m) => app.log.error(m),
   };
-  const client =
-    akahuClient ??
-    (config.akahu
-      ? new AkahuClient({
-          appToken: config.akahu.appToken,
-          userToken: config.akahu.userToken,
-          baseUrl: config.akahu.baseUrl,
-        })
-      : undefined);
-  const pushService = new PushService(dbHandle.db, pushSender, config.vapidSubject);
-  const syncService = client
-    ? new SyncService({
-        db: dbHandle.db,
-        client,
-        options: { backfillDays: config.sync.backfillDays, overlapDays: config.sync.overlapDays },
-        log: syncLog,
-        // After each sync: large transactions, budget thresholds, low-balance forecast.
-        afterSync: async (addedIds) => {
-          // With no device subscribed, don't evaluate (or mark as sent) anything.
-          if (!pushService.hasSubscribers()) return;
-          for (const alert of alertsAfterSync(dbHandle.db, addedIds)) {
-            await pushService.sendToAll(alert);
-          }
-        },
-      })
+  // With sign-in on, each person has their own database (see src/users/registry.ts).
+  const registry = requireAuth
+    ? new Registry(registryPaths(config.dbPath), config.sessionSecret)
     : null;
+  const workspaces = new Workspaces({ config, registry, akahuClient, pushSender, log: syncLog });
+  // Open (and migrate) every database at start-up, so a problem shows now, not mid-request.
+  if (registry) for (const user of registry.list()) workspaces.forUser(user.id);
+  else workspaces.single();
 
   app.decorate('config', config);
-  app.decorate('dbHandle', dbHandle);
+  app.decorate('registry', registry);
+  app.decorate('workspaces', workspaces);
+  // The signed-in person's database and services (see Workspaces.current).
+  app.decorate('dbHandle', { getter: () => workspaces.current().dbHandle });
+  app.decorate('syncService', { getter: () => workspaces.current().syncService() });
+  app.decorate('pushService', { getter: () => workspaces.current().pushService });
   app.decorate('appVersion', process.env.npm_package_version ?? '0.1.0');
-  app.decorate('syncService', syncService);
-  app.decorate('pushService', pushService);
 
   let stopScheduler: (() => Promise<void>) | undefined;
-  if (syncService && startScheduler && config.sync.cron) {
-    stopScheduler = startSyncScheduler(syncService, config.sync.cron, syncLog);
+  if (startScheduler && config.sync.cron) {
+    stopScheduler = startSyncScheduler(() => workspaces.syncable(), config.sync.cron, syncLog);
   }
 
   app.addHook('onClose', async () => {
     await stopScheduler?.();
-    dbHandle.close();
+    workspaces.closeAll();
+    registry?.close();
   });
 
   registerErrorHandler(app);

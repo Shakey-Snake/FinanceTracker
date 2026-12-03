@@ -82,3 +82,20 @@ export async function unsubscribeThisDevice(): Promise<string | null> {
   await sub.unsubscribe();
   return endpoint;
 }
+
+/**
+ * After signing in: if this device gets notifications, make sure they're now the signed-in
+ * person's. The server stops sending anyone else's alerts to it; if it wasn't subscribed to this
+ * person's alerts, drop the browser subscription so Settings shows notifications as off.
+ * Best effort: never blocks signing in.
+ */
+export async function claimThisDevice(claim: (endpoint: string) => Promise<{ mine: boolean }>) {
+  try {
+    const sub = await currentSubscription();
+    if (!sub) return;
+    const { mine } = await claim(sub.endpoint);
+    if (!mine) await sub.unsubscribe();
+  } catch {
+    // Notifications are optional; signing in still works.
+  }
+}

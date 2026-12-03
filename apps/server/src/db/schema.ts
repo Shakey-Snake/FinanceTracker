@@ -242,15 +242,6 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   lastSuccessAt: text('last_success_at'),
 });
 
-export const sessions = sqliteTable('sessions', {
-  /** HMAC-SHA256 of the cookie token; the raw token is never stored. */
-  id: text('id').primaryKey(),
-  createdAt: text('created_at').notNull(),
-  lastSeenAt: text('last_seen_at').notNull(),
-  expiresAt: text('expires_at').notNull(),
-  userAgent: text('user_agent'),
-});
-
 export const balanceSnapshots = sqliteTable(
   'balance_snapshots',
   {

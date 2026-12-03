@@ -1,17 +1,25 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fastifyCookie from '@fastify/cookie';
-import { CSRF_HEADER, CSRF_VALUE, loginSchema, type AuthStatus } from '@finance/shared';
-import { parse } from '../lib/http';
 import {
-  attemptLogin,
-  createSession,
-  destroySession,
-  isPinSet,
-  lockedUntil,
-  SESSION_COOKIE,
-  SESSION_IDLE_MS,
-  validateSession,
-} from './auth';
+  akahuTokensSchema,
+  CSRF_HEADER,
+  CSRF_VALUE,
+  loginSchema,
+  type AccountInfo,
+  type AuthStatus,
+} from '@finance/shared';
+import { AkahuAuthError, AkahuError } from '../akahu/client';
+import { parse } from '../lib/http';
+import type { Registry } from '../users/registry';
+import type { Workspaces } from '../users/workspaces';
+import { SESSION_COOKIE, SESSION_IDLE_MS } from './auth';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** The signed-in person, or null. */
+    userId: number | null;
+  }
+}
 
 /** API paths reachable without a session. */
 const PUBLIC_PATHS = new Set([
@@ -57,61 +65,129 @@ function setSessionCookie(req: FastifyRequest, reply: FastifyReply, token: strin
   });
 }
 
+const LOGIN_ERRORS = {
+  NO_PIN: [409, 'No one has been set up yet. Run `npm run set-pin` on the server.'],
+  LOCKED: [429, 'Too many wrong attempts. Try again later.'],
+  WRONG_PIN: [401, 'Wrong PIN'],
+  NAME_REQUIRED: [400, 'Choose who you are first.'],
+} as const;
+
 export async function registerAuth(app: FastifyInstance, opts: { requireAuth: boolean }) {
   await app.register(fastifyCookie);
-  const db = () => app.dbHandle.db;
-  const secret = app.config.sessionSecret;
+  app.decorateRequest('userId', null);
 
-  const isAuthenticated = (req: FastifyRequest) => {
-    if (!opts.requireAuth) return true;
-    const token = sessionToken(req);
-    return !!token && validateSession(db(), secret, token);
-  };
+  const registry = app.registry;
+  const workspaces = app.workspaces;
+  if (!opts.requireAuth || !registry) {
+    // Sign-in turned off (tests): everything runs on the one database at DB_PATH.
+    app.get('/api/auth/status', async (): Promise<AuthStatus> => ({
+      authenticated: true,
+      pinSet: true,
+      lockedUntil: null,
+      users: [],
+      user: null,
+    }));
+    return;
+  }
 
   app.addHook('onRequest', async (req, reply) => {
     const path = pathOf(req);
-    if (!path.startsWith('/api/') || !opts.requireAuth) return;
+    if (!path.startsWith('/api/')) return;
 
     if (!SAFE_METHODS.has(req.method) && !csrfOk(req)) {
       return reply.code(403).send({ error: 'Missing or invalid CSRF header', code: 'CSRF' });
     }
+    const token = sessionToken(req);
+    req.userId = token ? registry.validateSession(token) : null;
     if (PUBLIC_PATHS.has(path)) return;
-    if (!isAuthenticated(req)) {
+    if (req.userId === null) {
       return reply.code(401).send({ error: 'Not signed in', code: 'UNAUTHENTICATED' });
     }
   });
 
-  app.get('/api/auth/status', async (req): Promise<AuthStatus> => ({
-    authenticated: isAuthenticated(req),
-    pinSet: !opts.requireAuth || isPinSet(db()),
-    lockedUntil: lockedUntil(db()),
-  }));
+  // Run the handler (after the body is parsed) as the signed-in person, so app.dbHandle etc.
+  // are theirs. Callback style: the handler runs inside `done`, within the context.
+  app.addHook('preHandler', (req, _reply, done) => {
+    if (req.userId === null) return done();
+    workspaces.run(workspaces.forUser(req.userId), done);
+  });
+
+  app.get('/api/auth/status', async (req): Promise<AuthStatus> => {
+    const users = registry.list();
+    const me = req.userId === null ? null : registry.get(req.userId);
+    return {
+      authenticated: !!me,
+      pinSet: users.length > 0,
+      lockedUntil: users.length === 1 ? registry.lockedUntil(users[0]!.id) : null,
+      users: users.map((u) => u.name),
+      user: me ? { name: me.name } : null,
+    };
+  });
 
   app.post('/api/auth/login', async (req, reply) => {
-    const { pin } = parse(loginSchema, req.body);
-    const result = await attemptLogin(db(), pin);
+    const { name, pin } = parse(loginSchema, req.body);
+    const result = await registry.attemptLogin(name, pin);
     if (!result.ok) {
-      const status = result.reason === 'LOCKED' ? 429 : result.reason === 'NO_PIN' ? 409 : 401;
-      const error =
-        result.reason === 'NO_PIN'
-          ? 'No PIN has been set. Run `npm run set-pin` on the server.'
-          : result.reason === 'LOCKED'
-            ? 'Too many wrong attempts. Try again later.'
-            : 'Wrong PIN';
+      const [status, error] = LOGIN_ERRORS[result.reason];
       req.log.warn({ reason: result.reason }, 'login failed');
       return reply
         .code(status)
         .send({ error, code: result.reason, lockedUntil: result.lockedUntil });
     }
-    const token = createSession(db(), secret, req.headers['user-agent']);
+    const token = registry.createSession(result.user.id, req.headers['user-agent']);
     setSessionCookie(req, reply, token);
     return { ok: true };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {
     const token = sessionToken(req);
-    if (token) destroySession(db(), secret, token);
+    if (token) registry.destroySession(token);
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
     return { ok: true };
+  });
+
+  registerAccountRoutes(app, registry, workspaces);
+}
+
+/** Who you are, and your own Akahu connection. */
+function registerAccountRoutes(app: FastifyInstance, registry: Registry, workspaces: Workspaces) {
+  const info = (userId: number): AccountInfo => {
+    const user = registry.get(userId)!;
+    const creds = workspaces.credentials(user);
+    return {
+      name: user.name,
+      akahu: { connected: !!creds, source: creds?.source ?? null },
+    };
+  };
+
+  app.get('/api/account', async (req) => info(req.userId!));
+
+  /** Save this person's Akahu tokens, after checking Akahu accepts them. */
+  app.put('/api/account/akahu', async (req, reply) => {
+    const tokens = parse(akahuTokensSchema, req.body);
+    const client = workspaces.clientFor({ ...tokens, baseUrl: app.config.akahuBaseUrl });
+    try {
+      await client.getAccounts();
+    } catch (err) {
+      if (err instanceof AkahuAuthError) {
+        return reply.code(400).send({
+          error: 'Akahu didn’t accept these tokens. Copy both again from your Akahu personal app.',
+          code: 'AKAHU_AUTH',
+        });
+      }
+      if (err instanceof AkahuError) {
+        return reply
+          .code(502)
+          .send({ error: `Couldn’t check the tokens with Akahu: ${err.message}`, code: err.code });
+      }
+      throw err;
+    }
+    registry.setAkahuTokens(req.userId!, tokens);
+    return info(req.userId!);
+  });
+
+  app.delete('/api/account/akahu', async (req) => {
+    registry.setAkahuTokens(req.userId!, null);
+    return info(req.userId!);
   });
 }

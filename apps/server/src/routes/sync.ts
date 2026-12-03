@@ -7,9 +7,9 @@ export const syncRoutes: FastifyPluginAsync = async (app) => {
     const service = app.syncService;
     if (!service) {
       return reply.code(503).send({
-        error: 'Akahu is not configured',
+        error: 'Akahu is not connected',
         code: 'NOT_CONFIGURED',
-        hint: 'Set AKAHU_APP_TOKEN and AKAHU_USER_TOKEN in .env and restart the server.',
+        hint: 'Connect your Akahu account in Manage → Settings.',
       });
     }
 
@@ -34,6 +34,6 @@ export const syncRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.get('/sync/status', async (): Promise<SyncStatus> =>
-    readSyncStatus(app.dbHandle.db, app.config.akahu !== null, app.config.sync.cron),
+    readSyncStatus(app.dbHandle.db, app.syncService !== null, app.config.sync.cron),
   );
 };

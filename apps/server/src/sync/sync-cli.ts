@@ -1,46 +1,67 @@
-// Usage: npm run sync [-- --refresh]
-import { AkahuClient } from '../akahu/client';
+// Usage: npm run sync [-- --refresh] [-- --user <name>]
+// Syncs everyone with Akahu connected, or just one person.
 import { loadConfig, loadDotenv } from '../config';
-import { openDb, runMigrations } from '../db/client';
-import { SyncInProgressError, SyncService } from './sync-service';
+import { flag } from '../lib/prompt';
+import { webPushSender } from '../push/service';
+import { Registry, registryPaths } from '../users/registry';
+import { Workspaces } from '../users/workspaces';
+import { SyncInProgressError } from './sync-service';
 
 loadDotenv();
 const config = loadConfig();
+const argv = process.argv.slice(2);
+const only = flag(argv, '--user');
+const log = { info: console.log, warn: console.warn, error: console.error };
 
-if (!config.akahu) {
-  console.error('Akahu is not configured. Set AKAHU_APP_TOKEN and AKAHU_USER_TOKEN in .env.');
-  process.exit(1);
+let registry: Registry | null = new Registry(registryPaths(config.dbPath), config.sessionSecret);
+// Before anyone is set up, sync DB_PATH with the .env tokens, as before people existed.
+if (registry.list().length === 0) {
+  registry.close();
+  registry = null;
 }
-
-const handle = openDb(config.dbPath);
-runMigrations(handle.db);
-
-const service = new SyncService({
-  db: handle.db,
-  client: new AkahuClient(config.akahu),
-  options: { backfillDays: config.sync.backfillDays, overlapDays: config.sync.overlapDays },
-  log: { info: console.log, warn: console.warn, error: console.error },
-});
+const workspaces = new Workspaces({ config, registry, pushSender: webPushSender, log });
 
 let exitCode = 0;
 try {
-  const entry = await service.run({ trigger: 'cli', refresh: process.argv.includes('--refresh') });
-  if (entry.status === 'success') {
-    console.log(
-      `Done (${entry.kind}): ${entry.accounts} accounts, ${entry.added} added, ${entry.updated} updated, ${entry.removed} removed, ${entry.pending} pending.`,
+  let list = workspaces.syncable();
+  if (only) {
+    const user = registry?.require(only);
+    list = list.filter((x) => x.name === user?.name);
+    if (list.length === 0) throw new Error(`"${only}" hasn't connected Akahu.`);
+  }
+  if (list.length === 0) {
+    throw new Error(
+      'No one has Akahu connected. Set AKAHU_APP_TOKEN and AKAHU_USER_TOKEN in .env, or run: npm run users -- akahu <name>',
     );
-    if (entry.refreshRequested) {
-      console.log('Asked Akahu to refresh from the bank; run again in a few minutes for new data.');
+  }
+  for (const { name, service } of list) {
+    const who = name ? `${name}: ` : '';
+    try {
+      const entry = await service.run({ trigger: 'cli', refresh: argv.includes('--refresh') });
+      if (entry.status === 'success') {
+        console.log(
+          `${who}Done (${entry.kind}): ${entry.accounts} accounts, ${entry.added} added, ${entry.updated} updated, ${entry.removed} removed, ${entry.pending} pending.`,
+        );
+        if (entry.refreshRequested) {
+          console.log(
+            `${who}Asked Akahu to refresh from the bank; run again in a few minutes for new data.`,
+          );
+        }
+      } else {
+        console.error(`${who}Sync failed [${entry.errorCode}]: ${entry.error}`);
+        exitCode = 1;
+      }
+    } catch (err) {
+      console.error(who + (err instanceof SyncInProgressError ? err.message : String(err)));
+      exitCode = 1;
     }
-  } else {
-    console.error(`Sync failed [${entry.errorCode}]: ${entry.error}`);
-    exitCode = 1;
   }
 } catch (err) {
-  console.error(err instanceof SyncInProgressError ? err.message : err);
+  console.error((err as Error).message);
   exitCode = 1;
 } finally {
-  handle.close();
+  workspaces.closeAll();
+  registry?.close();
 }
 // Let Node exit on its own: calling process.exit() while fetch sockets are closing
 // trips a libuv assertion on Windows.

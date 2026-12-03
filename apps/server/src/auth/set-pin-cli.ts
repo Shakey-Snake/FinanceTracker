@@ -1,64 +1,57 @@
-// Usage: npm run set-pin            (prompts twice, input hidden)
-//        npm run set-pin -- --from-env DEMO_PIN   (non-interactive; used by the demo)
-import readline from 'node:readline';
+// Usage: npm run set-pin                       (prompts twice, input hidden)
+//        npm run set-pin -- --user Sam         (when more than one person uses the app)
+//        npm run set-pin -- --from-env DEMO_PIN   (non-interactive; used by the demo and e2e)
+//
+// With no one set up yet, this creates the first person (named "Me" unless --user is given),
+// whose data is DB_PATH. To add more people, use `npm run users -- add <name>`.
 import { pinSchema } from '@finance/shared';
 import { loadConfig, loadDotenv } from '../config';
-import { openDb, runMigrations } from '../db/client';
-import { setPin } from './auth';
-
-function askHidden(question: string): Promise<string> {
-  return new Promise((resolve) => {
-    const rl = readline.createInterface({
-      input: process.stdin,
-      output: process.stdout,
-      terminal: true,
-    });
-    const rlAny = rl as unknown as {
-      _writeToOutput: (s: string) => void;
-      output: NodeJS.WriteStream;
-    };
-    let prompted = false;
-    rlAny._writeToOutput = (s: string) => {
-      // Print the prompt once, then mask everything typed.
-      if (!prompted) {
-        rlAny.output.write(s);
-        prompted = true;
-      } else if (s.includes('\n') || s.includes('\r')) {
-        rlAny.output.write('\n');
-      } else {
-        rlAny.output.write('*'.repeat(s.length > 1 ? 0 : 1));
-      }
-    };
-    rl.question(question, (answer) => {
-      rl.close();
-      resolve(answer.trim());
-    });
-  });
-}
+import { askNewPin, flag } from '../lib/prompt';
+import { FIRST_USER_NAME, Registry, registryPaths, UserError } from '../users/registry';
 
 async function main() {
   loadDotenv();
   const config = loadConfig();
-  const fromEnvIdx = process.argv.indexOf('--from-env');
+  const argv = process.argv.slice(2);
+  const name = flag(argv, '--user');
+  const fromEnv = flag(argv, '--from-env');
 
   let pin: string;
-  if (fromEnvIdx !== -1) {
-    const name = process.argv[fromEnvIdx + 1];
-    pin = (name && process.env[name]) || '';
-    if (!pin) throw new Error(`Environment variable ${name ?? '(missing)'} is not set`);
+  if (argv.includes('--from-env')) {
+    pin = (fromEnv && process.env[fromEnv]) || '';
+    if (!pin) throw new Error(`Environment variable ${fromEnv ?? '(missing)'} is not set`);
   } else {
-    pin = await askHidden('New PIN (6–12 digits): ');
-    const check = pinSchema.safeParse(pin);
-    if (!check.success) throw new Error(check.error.issues[0]!.message);
-    const again = await askHidden('Repeat PIN: ');
-    if (again !== pin) throw new Error('PINs did not match');
+    pin = await askNewPin((p) => {
+      const r = pinSchema.safeParse(p);
+      return r.success ? null : r.error.issues[0]!.message;
+    });
   }
 
-  const handle = openDb(config.dbPath);
-  runMigrations(handle.db);
-  await setPin(handle.db, pin);
-  handle.close();
-  console.log(`PIN set for ${config.dbPath}. All existing sessions were signed out.`);
+  const registry = new Registry(registryPaths(config.dbPath), config.sessionSecret);
+  try {
+    const people = registry.list();
+    if (people.length === 0) {
+      const user = await registry.add(name ?? FIRST_USER_NAME, pin);
+      console.log(
+        `Set up "${user.name}" with that PIN (data: ${registry.paths.resolve(user.dbFile)}).`,
+      );
+      return;
+    }
+    let user;
+    if (name) user = registry.require(name);
+    else if (people.length === 1) user = people[0]!;
+    else {
+      throw new UserError(
+        `More than one person uses the app; say whose PIN with --user. People: ${people
+          .map((p) => p.name)
+          .join(', ')}.`,
+      );
+    }
+    await registry.setPin(user.id, pin);
+    console.log(`PIN set for "${user.name}". They were signed out everywhere.`);
+  } finally {
+    registry.close();
+  }
 }
 
 main().catch((err: Error) => {

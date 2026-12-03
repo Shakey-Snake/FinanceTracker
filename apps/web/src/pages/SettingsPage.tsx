@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellOff, Monitor, Moon, Sun } from 'lucide-react';
 import { Link } from 'react-router';
 import type { PushPrefs } from '@finance/shared';
+import { AccountCard } from '@/components/AccountCard';
 import { PageHeader } from '@/components/Layout';
 import { ManageTabs } from '@/components/PlanTabs';
 import { Button } from '@/components/ui/button';
@@ -24,9 +25,10 @@ import { cn } from '@/lib/utils';
 export function SettingsPage() {
   return (
     <div>
-      <PageHeader title="Manage" subtitle="Appearance and notifications." />
+      <PageHeader title="Manage" subtitle="Your account, appearance and notifications." />
       <ManageTabs />
       <div className="grid gap-4">
+        <AccountCard />
         <ThemeCard />
         <NotificationsCard />
       </div>

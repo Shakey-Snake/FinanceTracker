@@ -11,6 +11,7 @@ export const keys = {
   budgets: ['budgets'] as const,
   dashboard: ['dashboard'] as const,
   auth: ['auth'] as const,
+  account: ['account'] as const,
   recurring: ['recurring'] as const,
   forecast: ['forecast'] as const,
   networth: ['networth'] as const,

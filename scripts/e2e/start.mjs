@@ -28,8 +28,15 @@ const env = {
   SESSION_SECRET: randomBytes(32).toString('hex'),
 };
 
-// Fresh database each run (only the throwaway e2e copy and its WAL files).
-for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${dbPath}${suffix}`, { force: true });
+// Fresh databases each run: only the throwaway e2e copies (e2e.db, e2e-users.db, e2e-user-N.db)
+// and their WAL files.
+const dataDir = path.dirname(dbPath);
+fs.mkdirSync(dataDir, { recursive: true });
+for (const file of fs.readdirSync(dataDir)) {
+  if (/^e2e(-users|-user-\d+)?\.db(-wal|-shm)?$/.test(file)) {
+    fs.rmSync(path.join(dataDir, file), { force: true });
+  }
+}
 
 function run(cmd) {
   const res = spawnSync(cmd, { cwd: root, env, stdio: 'inherit', shell: true });

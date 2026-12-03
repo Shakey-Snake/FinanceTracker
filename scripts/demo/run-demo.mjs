@@ -2,7 +2,7 @@
 // Usage: npm run demo   (builds first). Uses data/demo.db; your real data is untouched.
 //
 // 1. starts the fake Akahu API
-// 2. sets the demo PIN and syncs the fake data (via the real CLIs)
+// 2. sets up two people, Me (with the fake bank data) and Sam (empty), and syncs (via the CLIs)
 // 3. seeds a few budgets/rules/tags through the real HTTP API (first run only)
 // 4. serves the app at http://localhost:3001
 import { spawn, spawnSync } from 'node:child_process';
@@ -65,7 +65,7 @@ async function seed() {
   const login = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ pin: env.DEMO_PIN }),
+    body: JSON.stringify({ name: 'Me', pin: env.DEMO_PIN }),
   });
   const cookie = login.headers.get('set-cookie')?.split(';')[0];
   if (!cookie) throw new Error('demo login failed');
@@ -172,13 +172,25 @@ try {
   start(process.execPath, ['scripts/demo/fake-akahu.mjs'], 'akahu');
   // Without demo tokens the fake API answers 401, which still means it's up.
   await waitFor(`http://127.0.0.1:${env.FAKE_AKAHU_PORT}/v1/accounts`, { okOnly: false });
-  run(['run', 'set-pin', '--silent', '--', '--from-env', 'DEMO_PIN']);
+  run(['run', 'set-pin', '--silent', '--', '--user', 'Me', '--from-env', 'DEMO_PIN']);
+  // A second person with separate (empty) finances, to try the name picker and connecting Akahu.
+  run([
+    'run',
+    'users',
+    '--silent',
+    '--',
+    'add',
+    'Sam',
+    '--pin-from-env',
+    'DEMO_PIN',
+    '--if-missing',
+  ]);
   run(['run', 'sync', '--silent']);
   start(process.execPath, ['--enable-source-maps', 'apps/server/dist/index.js'], 'server');
   await waitFor(`${base}/api/health`);
   await seed();
   console.log(
-    `\n  Demo running at ${base}  (PIN is DEMO_PIN in scripts/demo/demo.env)\n  Ctrl+C to stop.\n`,
+    `\n  Demo running at ${base}  (sign in as Me or Sam; PIN is DEMO_PIN in scripts/demo/demo.env)\n  Ctrl+C to stop.\n`,
   );
 } catch (err) {
   console.error(err);

@@ -1,6 +1,7 @@
 import {
   CSRF_HEADER,
   CSRF_VALUE,
+  accountInfoSchema,
   accountSchema,
   applyRulesResultSchema,
   authStatusSchema,
@@ -27,6 +28,8 @@ import {
   transactionPageSchema,
   transactionSchema,
   type Account,
+  type AccountInfo,
+  type AkahuTokens,
   type ApplyRulesResult,
   type AuthStatus,
   type BudgetInput,
@@ -121,9 +124,16 @@ export const api = {
   // Auth
   authStatus: async (): Promise<AuthStatus> =>
     authStatusSchema.parse(await request('/auth/status')),
-  login: async (pin: string) => {
-    await send('POST', '/auth/login', { pin });
+  /** `name` is needed once more than one person uses the app. */
+  login: async (pin: string, name?: string) => {
+    await send('POST', '/auth/login', name ? { name, pin } : { pin });
   },
+  /** Who's signed in, and their Akahu connection (404 when sign-in is turned off). */
+  account: async (): Promise<AccountInfo> => accountInfoSchema.parse(await request('/account')),
+  saveAkahuTokens: async (tokens: AkahuTokens): Promise<AccountInfo> =>
+    accountInfoSchema.parse(await send('PUT', '/account/akahu', tokens)),
+  disconnectAkahu: async (): Promise<AccountInfo> =>
+    accountInfoSchema.parse(await send('DELETE', '/account/akahu')),
   logout: async () => {
     await send('POST', '/auth/logout');
   },
@@ -233,6 +243,9 @@ export const api = {
     await send('PUT', '/push/prefs', prefs);
   },
   pushTest: async () => pushResultSchema.parse(await send('POST', '/push/test')),
+  /** After signing in: this device is now ours; is it subscribed to our alerts? */
+  pushClaim: async (endpoint: string) =>
+    (await send('POST', '/push/claim', { endpoint })) as { devices: number; mine: boolean },
 
   // Transfers
   detectTransfers: async (dryRun: boolean): Promise<TransferDetectResult> =>

@@ -11,7 +11,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate-cli.ts",
     "sync": "tsx src/sync/sync-cli.ts",
-    "set-pin": "tsx src/auth/set-pin-cli.ts"
+    "set-pin": "tsx src/auth/set-pin-cli.ts",
+    "users": "tsx src/users/users-cli.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

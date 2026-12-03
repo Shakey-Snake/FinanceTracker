@@ -42,8 +42,9 @@ Then edit `.env`:
 - `SESSION_SECRET`: generate one with
   `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
   You need it for production mode. Dev mode falls back to an insecure default.
-- `AKAHU_APP_TOKEN` / `AKAHU_USER_TOKEN`: from your Akahu personal app at my.akahu.nz. Sync is
-  disabled until both are set (restart the server after editing `.env`).
+- `AKAHU_APP_TOKEN` / `AKAHU_USER_TOKEN`: from your Akahu personal app at my.akahu.nz. These
+  are the first person's tokens (restart the server after editing `.env`). Anyone you add later
+  connects their own Akahu account in the app instead (see [More than one person](#more-than-one-person)).
 
 Then set the PIN you'll use to unlock the app (6–12 digits, typed hidden):
 
@@ -51,10 +52,51 @@ Then set the PIN you'll use to unlock the app (6–12 digits, typed hidden):
 npm run set-pin
 ```
 
-Run it again any time to change the PIN; that signs out every device.
+This sets you up as the first person, called "Me" (rename with
+`npm run users -- rename Me <name>`). Run it again any time to change the PIN; that signs you out
+on every device.
 
-The database file (`data/finance.db`) is created and migrated automatically when the server first
-starts.
+The database files are created and migrated automatically when the server first starts:
+`data/finance.db` holds your finances and `data/finance-users.db` holds who can sign in.
+
+## More than one person
+
+Each person who uses the app has **completely separate finances**: their own bank connection,
+accounts, transactions, categories, rules, budgets, notifications and PIN. Nothing is shared.
+Under the hood each person has their own database file, so one person's data is never even in a
+query that runs for someone else.
+
+Add, change and remove people on the PC:
+
+```powershell
+npm run users -- add "Sam"
+```
+
+| Command                                   | What it does                                                      |
+| ----------------------------------------- | ----------------------------------------------------------------- |
+| `npm run users`                           | List everyone, their data file and whether Akahu is connected     |
+| `npm run users -- add <name>`             | Add a person (asks for their PIN)                                 |
+| `npm run users -- pin <name>`             | Change someone's PIN (signs them out everywhere)                  |
+| `npm run users -- rename <name> <new>`    | Rename someone                                                    |
+| `npm run users -- akahu <name> [--clear]` | Save (or forget) someone's Akahu tokens from the PC               |
+| `npm run users -- remove <name>`          | Remove someone. Their data file is kept, in case it was a mistake |
+
+How it works:
+
+- **Signing in:** once there's more than one person, the sign-in screen asks who you are, then for
+  your PIN. Each device remembers the last name used. Wrong-PIN lockouts are per person.
+- **Bank connection:** each person needs their own Akahu account and personal app. After signing
+  in, they paste its **App ID Token** and **User Access Token** in **Manage → Settings → Account**.
+  The app checks them with Akahu, saves them on the PC and syncs straight away. Only the first
+  person (whose data is `data/finance.db`) can use the tokens in `.env`. Nobody else ever falls
+  back to them, so a new person can't see your bank.
+- **Syncing:** the schedule syncs everyone with Akahu connected, one after another.
+  `npm run sync` does the same; `npm run sync -- --user Sam` syncs one person.
+- **Shared phones:** signing in on a device stops it getting anyone else's notifications, and
+  signing out (or **Lock**) clears its offline copy of your data.
+- **Files:** everyone after the first person gets `data/finance-user-<n>.db`.
+- **Upgrading:** the first time this version starts, your existing PIN, data and signed-in devices
+  become the first person's ("Me"), so nobody has to sign in again.
 
 ## Try it with demo data
 
@@ -66,9 +108,10 @@ npm run demo
 ```
 
 Open http://localhost:3001 and unlock with `DEMO_PIN` from
-[scripts/demo/demo.env](scripts/demo/demo.env). The demo uses its own `data/demo.db`, so your
-real data and `.env` are never touched. To start the demo fresh, stop it, delete
-`data/demo.db*`, and run it again.
+[scripts/demo/demo.env](scripts/demo/demo.env). There are two people: **Me** has the demo bank
+data, and **Sam** starts empty so you can try connecting Akahu (the demo tokens `app_demo` and
+`user_demo` work). The demo uses its own `data/demo*.db` files, so your real data and `.env` are
+never touched. To start the demo fresh, stop it, delete `data/demo*.db*`, and run it again.
 
 ## Development
 
@@ -163,8 +206,13 @@ log in.
 
 ## Security
 
-- **PIN:** stored as a salted scrypt hash, and set only from the PC with `npm run set-pin`.
-  After 5 wrong attempts, sign-in locks for 1 minute, then 2, 4 and so on, up to 1 hour.
+- **PIN:** stored as a salted scrypt hash, and set only from the PC with `npm run set-pin` or
+  `npm run users`. After 5 wrong attempts, that person's sign-in locks for 1 minute, then 2, 4
+  and so on, up to 1 hour. An unknown name gets the same answer, in the same time, as a wrong PIN.
+- **Separate finances:** each person's data is in its own database file, chosen from their
+  session on every request.
+- **Akahu tokens** people save in the app are kept in `data/finance-users.db` on the PC, like the
+  ones in `.env`. They're never sent back to the browser.
 - **Sessions:** a random token in an `HttpOnly`, `SameSite=Strict` cookie (plus `Secure` over
   HTTPS). The database stores only an HMAC of the token, keyed by `SESSION_SECRET`. A session
   expires after 30 days unused, and you re-enter the PIN at least every 90 days. **Lock** on the
@@ -180,22 +228,23 @@ log in.
 
 ## Scripts (run from repo root)
 
-| Script                                    | What it does                                                         |
-| ----------------------------------------- | -------------------------------------------------------------------- |
-| `npm run dev`                             | Server + web in watch mode                                           |
-| `npm run build`                           | Build web (`apps/web/dist`) then server (`apps/server/dist`)         |
-| `npm start`                               | Run the production build on `PORT` (default 3000)                    |
-| `npm test` / `npm run test:watch`         | Vitest across all packages                                           |
-| `npm run typecheck`                       | `tsc` in every workspace                                             |
-| `npm run lint`                            | ESLint                                                               |
-| `npm run format` / `npm run format:check` | Prettier                                                             |
-| `npm run db:generate`                     | Create a new Drizzle migration from `apps/server/src/db/schema.ts`   |
-| `npm run db:migrate`                      | Apply migrations manually (the server also does it at startup)       |
-| `npm run sync` (`-- --refresh`)           | Run one Akahu sync from the command line                             |
-| `npm run set-pin`                         | Set or change the unlock PIN (signs out all devices)                 |
-| `npm run demo`                            | Build, then run with fake Akahu data on http://localhost:3001        |
-| `npm run icons`                           | Regenerate the app icons in `apps/web/public/icons`                  |
-| `npm run test:e2e`                        | Build, then run the browser smoke tests against your real Akahu data |
+| Script                                              | What it does                                                                            |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `npm run dev`                                       | Server + web in watch mode                                                              |
+| `npm run build`                                     | Build web (`apps/web/dist`) then server (`apps/server/dist`)                            |
+| `npm start`                                         | Run the production build on `PORT` (default 3000)                                       |
+| `npm test` / `npm run test:watch`                   | Vitest across all packages                                                              |
+| `npm run typecheck`                                 | `tsc` in every workspace                                                                |
+| `npm run lint`                                      | ESLint                                                                                  |
+| `npm run format` / `npm run format:check`           | Prettier                                                                                |
+| `npm run db:generate`                               | Create a new Drizzle migration from `apps/server/src/db/schema.ts`                      |
+| `npm run db:migrate`                                | Apply migrations manually (the server also does it at startup)                          |
+| `npm run sync` (`-- --refresh`, `-- --user <name>`) | Sync everyone with Akahu connected (or one person) from the command line                |
+| `npm run set-pin` (`-- --user <name>`)              | Set up the first person, or change a PIN (signs them out everywhere)                    |
+| `npm run users`                                     | List, add, rename and remove people (see [More than one person](#more-than-one-person)) |
+| `npm run demo`                                      | Build, then run with fake Akahu data on http://localhost:3001                           |
+| `npm run icons`                                     | Regenerate the app icons in `apps/web/public/icons`                                     |
+| `npm run test:e2e`                                  | Build, then run the browser smoke tests against your real Akahu data                    |
 
 ## Akahu sync
 
@@ -409,8 +458,8 @@ This builds the app and runs 9 short browser tests at phone size: sign-in, sync 
 transactions, Manage, Plan (a budget, What if, recurring, forecast), Reports, dark mode and Lock.
 They run against your **real Akahu account**, but safely:
 
-- **Separate database:** a fresh `data/e2e.db` on port 3002, with a random PIN generated for each
-  run. Your `data/finance.db` is never opened.
+- **Separate database:** fresh `data/e2e*.db` files on port 3002, with a random PIN generated
+  for each run. Your `data/finance*.db` files are never opened.
 - **Read-only:** one normal sync reads from Akahu. It never asks the bank for a refresh.
 - **Not tied to your numbers:** the tests check that things work, not specific amounts.
 - **No saved traces:** traces and videos are off. A failing test saves a screenshot to
@@ -461,4 +510,4 @@ npx shadcn@latest add input
 - `.env` and `data/` are gitignored. Never commit them.
 - Akahu tokens stay on the server and are never sent to the browser.
 - Request logs redact `Authorization`, `Cookie` and `X-Akahu-Id` headers.
-- Auth, CSRF and security headers come in Phase 3. Until then, keep `HOST=127.0.0.1`.
+- Keep `HOST=127.0.0.1` and reach the app from other devices through `tailscale serve`.

@@ -1,11 +1,32 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock, Wallet } from 'lucide-react';
 import type { AuthStatus } from '@finance/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api, ApiError, AUTH_REQUIRED_EVENT } from '@/lib/api';
+import { claimThisDevice } from '@/lib/push';
+import { clearOfflineCache } from '@/lib/pwa';
 import { keys } from '@/lib/queries';
+
+/** The last name signed in with on this device, so the picker starts there. */
+const LAST_USER_KEY = 'finance-tracker.user';
+
+function readLastUser(): string | null {
+  try {
+    return localStorage.getItem(LAST_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberUser(name: string | null) {
+  try {
+    if (name) localStorage.setItem(LAST_USER_KEY, name);
+  } catch {
+    // Private mode etc.: just don't remember.
+  }
+}
 
 /** Shows the PIN screen until there's a session; re-checks whenever an API call gets a 401. */
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -68,15 +89,26 @@ function useCountdown(until: string | null): number {
 
 function LoginScreen({ status }: { status: AuthStatus }) {
   const qc = useQueryClient();
+  // With more than one person, choose who you are first.
+  const multi = status.users.length > 1;
+  const [name, setName] = useState<string | null>(() => {
+    const last = multi ? readLastUser() : null;
+    return last && status.users.includes(last) ? last : null;
+  });
   const [pin, setPin] = useState('');
   const [lockedUntil, setLockedUntil] = useState(status.lockedUntil);
   const secondsLeft = useCountdown(lockedUntil);
+  const pinInput = useRef<HTMLInputElement>(null);
 
   const login = useMutation({
-    mutationFn: () => api.login(pin),
+    mutationFn: () => api.login(pin, multi ? (name ?? undefined) : undefined),
     onSuccess: async () => {
       setPin('');
-      // Start clean: drop anything cached under the previous (signed-out) state.
+      rememberUser(name);
+      // Start clean: nothing cached (in memory or offline) from whoever was here before, and
+      // no one else's notifications on this device.
+      await clearOfflineCache();
+      await claimThisDevice(api.pushClaim);
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.auth[0] });
       await qc.invalidateQueries({ queryKey: keys.auth });
     },
@@ -88,6 +120,17 @@ function LoginScreen({ status }: { status: AuthStatus }) {
       }
     },
   });
+
+  const choose = (who: string) => {
+    setName(who);
+    setPin('');
+    setLockedUntil(null);
+    login.reset();
+  };
+  // Once a name is chosen the PIN box is enabled: put the cursor there.
+  useEffect(() => {
+    if (name) pinInput.current?.focus();
+  }, [name]);
 
   if (!status.pinSet) {
     return (
@@ -113,6 +156,7 @@ function LoginScreen({ status }: { status: AuthStatus }) {
   }
 
   const locked = secondsLeft > 0;
+  const needName = multi && !name;
   const error =
     login.error instanceof ApiError && !locked
       ? login.error.status === 401
@@ -126,21 +170,42 @@ function LoginScreen({ status }: { status: AuthStatus }) {
         className="grid gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (pin.length >= 6) login.mutate();
+          if (pin.length >= 6 && !needName) login.mutate();
         }}
       >
+        {multi && (
+          <fieldset>
+            <legend className="text-muted-foreground mb-3 w-full text-center text-sm">
+              Who’s signing in?
+            </legend>
+            <div className="flex flex-wrap justify-center gap-2">
+              {status.users.map((who) => (
+                <Button
+                  key={who}
+                  type="button"
+                  variant={who === name ? 'default' : 'outline'}
+                  aria-pressed={who === name}
+                  onClick={() => choose(who)}
+                >
+                  {who}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <label htmlFor="pin" className="text-muted-foreground text-center text-sm">
-          Enter your PIN
+          {multi && name ? `Enter ${name}’s PIN` : 'Enter your PIN'}
         </label>
         <Input
+          ref={pinInput}
           id="pin"
           type="password"
           inputMode="numeric"
           pattern="[0-9]*"
           autoComplete="current-password"
-          autoFocus
+          autoFocus={!needName}
           maxLength={12}
-          disabled={locked || login.isPending}
+          disabled={locked || login.isPending || needName}
           className="h-14 text-center font-mono text-2xl tracking-[0.5em]"
           value={pin}
           onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
@@ -164,7 +229,7 @@ function LoginScreen({ status }: { status: AuthStatus }) {
         <Button
           type="submit"
           className="h-11"
-          disabled={locked || pin.length < 6 || login.isPending}
+          disabled={locked || needName || pin.length < 6 || login.isPending}
         >
           {login.isPending ? 'Checking…' : 'Unlock'}
         </Button>

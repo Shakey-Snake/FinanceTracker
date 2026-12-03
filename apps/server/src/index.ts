@@ -5,8 +5,11 @@ loadDotenv();
 const config = loadConfig();
 const app = await buildApp({ config });
 
-if (!config.akahu) {
-  app.log.warn('Akahu tokens not set in .env; sync will be unavailable until they are.');
+const people = app.registry?.list() ?? [];
+if (people.length === 0) {
+  app.log.warn('No one is set up yet. Run `npm run set-pin` to create the first PIN.');
+} else if (!people.some((u) => app.workspaces.credentials(u))) {
+  app.log.warn('No one has Akahu connected yet; sync is unavailable until someone does.');
 }
 
 const shutdown = async (signal: string) => {
