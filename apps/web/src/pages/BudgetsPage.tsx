@@ -159,6 +159,9 @@ export function BudgetsPage() {
         <div className="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
           <p>No budgets for {monthLabel(month, true)}.</p>
           <p className="mt-1">Tap New to set a monthly limit for a category, e.g. Groceries.</p>
+          <Button asChild size="sm" className="mt-3">
+            <Link to="/budgets/what-if?suggest=3">Suggest budgets from my spending</Link>
+          </Button>
           {b.unbudgetedSpentCents > 0 && (
             <p className="mt-3">{formatCents(b.unbudgetedSpentCents)} spent this month so far.</p>
           )}

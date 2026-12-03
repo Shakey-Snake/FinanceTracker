@@ -1,8 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Minus, Plus, RotateCcw, Trash2, Undo2 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
-import { simulateBudgets, type BudgetChange, type SimRow } from '@finance/shared';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Minus,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import {
+  simulateBudgets,
+  type BudgetChange,
+  type BudgetSuggestions,
+  type SimRow,
+} from '@finance/shared';
 import { CategoryDot, CategorySelect } from '@/components/CategorySelect';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -42,6 +56,9 @@ export function WhatIfPage() {
   /** undefined = untouched; '' = remove the total budget. */
   const [totalDraft, setTotalDraft] = useState<string | undefined>(undefined);
   const [addPick, setAddPick] = useState('');
+  /** Suggestions that were applied as drafts (to show each row's average and a summary). */
+  const [suggested, setSuggested] = useState<BudgetSuggestions | null>(null);
+  const [params, setParams] = useSearchParams();
 
   const b = data.data;
   const categories = useMemo(
@@ -88,6 +105,7 @@ export function WhatIfPage() {
     setRemoved(new Set());
     setAdded([]);
     setTotalDraft(undefined);
+    setSuggested(null);
   };
 
   const apply = useMutation({
@@ -133,6 +151,33 @@ export function WhatIfPage() {
   );
 
   const setDraft = (id: number, value: string) => setDrafts((d) => ({ ...d, [id]: value }));
+
+  // Fill in drafts from recent spending: existing budgets get the suggested amount, other
+  // regular spending gets a new (unsaved) row. Nothing is saved until Apply.
+  const suggest = useMutation({
+    mutationFn: (months: number) => api.budgetSuggestions(months),
+    onSuccess: (s) => {
+      setSuggested(s);
+      const next: Drafts = {};
+      for (const x of s.suggestions) next[x.categoryId] = centsToDollarInput(x.suggestedCents);
+      setDrafts((d) => ({ ...d, ...next }));
+      setRemoved(new Set());
+      setAdded((a) => [
+        ...a,
+        ...s.suggestions
+          .map((x) => x.categoryId)
+          .filter((id) => !existing.has(id) && !a.includes(id)),
+      ]);
+    },
+  });
+  // Arriving from the Budgets page with ?suggest=3 runs it once the month has loaded.
+  const autoSuggest = params.get('suggest');
+  const runSuggest = suggest.mutate; // stable across renders
+  useEffect(() => {
+    if (!b || !autoSuggest) return;
+    runSuggest(Number(autoSuggest) || 3);
+    setParams({}, { replace: true });
+  }, [b, autoSuggest, runSuggest, setParams]);
   const step = (id: number, deltaCents: number) => {
     const base = parseDollarsToCents(drafts[id] ?? '') ?? existing.get(id)?.amountCents ?? 0;
     setDraft(id, centsToDollarInput(Math.max(0, base + deltaCents)));
@@ -215,6 +260,13 @@ export function WhatIfPage() {
 
       {b && (
         <>
+          <SuggestPanel
+            loading={suggest.isPending}
+            error={suggest.error?.message ?? null}
+            result={suggested}
+            onSuggest={(months) => suggest.mutate(months)}
+          />
+
           <section aria-label="Total budget" className="bg-card mb-3 rounded-xl border px-3 py-3">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="whatif-total" className="text-sm font-medium">
@@ -247,6 +299,8 @@ export function WhatIfPage() {
                 categoryId={id}
                 tree={tree}
                 row={simRows.get(id)}
+                suggestion={suggested?.suggestions.find((x) => x.categoryId === id)}
+                suggestionMonths={suggested?.months.length}
                 value={drafts[id] ?? centsToDollarInput(existing.get(id)?.amountCents ?? null)}
                 isRemoved={removed.has(id)}
                 isAdded={added.includes(id)}
@@ -386,6 +440,8 @@ function WhatIfRow({
   categoryId,
   tree,
   row,
+  suggestion,
+  suggestionMonths,
   value,
   isRemoved,
   isAdded,
@@ -397,6 +453,8 @@ function WhatIfRow({
   categoryId: number;
   tree: CategoryTree;
   row: SimRow | undefined;
+  suggestion?: BudgetSuggestions['suggestions'][number];
+  suggestionMonths?: number;
   value: string;
   isRemoved: boolean;
   isAdded: boolean;
@@ -487,7 +545,63 @@ function WhatIfRow({
           {isRemoved && ' · budget will be removed'}
         </p>
       )}
+      {suggestion && (
+        <p className="text-muted-foreground mt-0.5 flex items-center gap-1 text-xs tabular-nums">
+          <Sparkles className="size-3" aria-hidden />
+          Averaged {formatCents(suggestion.averageCents)}/month over the last {suggestionMonths}{' '}
+          months
+        </p>
+      )}
     </li>
+  );
+}
+
+const SUGGEST_PERIODS = [3, 6, 12] as const;
+
+function SuggestPanel({
+  loading,
+  error,
+  result,
+  onSuggest,
+}: {
+  loading: boolean;
+  error: string | null;
+  result: BudgetSuggestions | null;
+  onSuggest: (months: number) => void;
+}) {
+  return (
+    <section aria-label="Suggest budgets" className="bg-card mb-3 rounded-xl border px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-sm font-medium">
+          <Sparkles className="text-primary size-4" aria-hidden />
+          Suggest from my spending
+        </p>
+        <div role="group" aria-label="Suggest from the last" className="flex gap-1">
+          {SUGGEST_PERIODS.map((m) => (
+            <Button
+              key={m}
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              onClick={() => onSuggest(m)}
+            >
+              {m === 12 ? '12 mo' : `${m} mo`}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <p className="text-muted-foreground mt-1 text-xs" aria-live="polite">
+        {loading
+          ? 'Working it out…'
+          : error
+            ? error
+            : result
+              ? result.suggestions.length === 0
+                ? 'Not enough regular spending in that period to suggest anything yet.'
+                : `Filled in ${result.suggestions.length} budget${result.suggestions.length === 1 ? '' : 's'} from your average monthly spending (rounded up to $10). Adjust them, then Apply, or Reset.`
+              : 'Uses your average spending per category over complete past months. Nothing is saved until you apply.'}
+      </p>
+    </section>
   );
 }
 

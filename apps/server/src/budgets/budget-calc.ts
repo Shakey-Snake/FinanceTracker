@@ -35,7 +35,7 @@ export function monthElapsed(month: string, now = new Date()): number {
 }
 
 /** Net amount (cents, signed) per month per category, non-transfer, from `fromMonth`. */
-function netByMonthAndCategory(
+export function netByMonthAndCategory(
   db: Db,
   fromMonth: string,
   toMonth: string,

@@ -2,10 +2,12 @@ import type { FastifyPluginAsync } from 'fastify';
 import { and, count, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import {
   budgetInputSchema,
+  budgetSuggestionsQuerySchema,
   budgetUpdateSchema,
   monthSchema,
   totalBudgetSchema,
   type BudgetMonth,
+  type BudgetSuggestions,
   type Dashboard,
 } from '@finance/shared';
 import { z } from 'zod';
@@ -14,6 +16,7 @@ import type { Db } from '../db/client';
 import { budgetAmounts, budgets, categories, settings, transactions } from '../db/schema';
 import { setSetting } from '../db/settings';
 import { badRequest, conflict, notFound, parse, parseId } from '../lib/http';
+import { suggestBudgets } from '../budgets/suggestions';
 import { listTransactions } from './transactions';
 
 const monthQuery = z.object({ month: monthSchema.optional() });
@@ -104,6 +107,12 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
   });
 
   /** Overall monthly spending limit across everything (null removes it). */
+  /** Monthly amounts suggested from your recent spending (nothing is saved). */
+  app.get('/budgets/suggestions', async (req): Promise<BudgetSuggestions> => {
+    const { months } = parse(budgetSuggestionsQuerySchema, req.query);
+    return suggestBudgets(db(), months);
+  });
+
   app.put('/budgets/total', async (req) => {
     const { amountCents } = parse(totalBudgetSchema, req.body);
     if (amountCents === null) db().delete(settings).where(eq(settings.key, TOTAL_BUDGET_KEY)).run();

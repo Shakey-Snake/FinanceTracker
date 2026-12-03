@@ -5,6 +5,7 @@ import {
   applyRulesResultSchema,
   authStatusSchema,
   budgetMonthSchema,
+  budgetSuggestionsSchema,
   budgetStatusSchema,
   dashboardSchema,
   forecastSchema,
@@ -30,6 +31,7 @@ import {
   type AuthStatus,
   type BudgetInput,
   type BudgetMonth,
+  type BudgetSuggestions,
   type BudgetStatus,
   type BudgetUpdate,
   type Dashboard,
@@ -184,6 +186,8 @@ export const api = {
   mergeCategory: async (id: number, targetId: number): Promise<Category> =>
     categorySchema.parse(await send('POST', `/categories/${id}/merge`, { targetId })),
 
+  budgetSuggestions: async (months: number): Promise<BudgetSuggestions> =>
+    budgetSuggestionsSchema.parse(await request(`/budgets/suggestions${queryString({ months })}`)),
   setTotalBudget: async (amountCents: number | null) => {
     await send('PUT', '/budgets/total', { amountCents });
   },

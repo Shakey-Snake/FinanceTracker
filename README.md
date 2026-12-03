@@ -296,6 +296,14 @@ The **Plan** tab has three sections, **Budgets**, **Recurring** and **Forecast**
   spent there this month), remove one, or change the total budget. It shows before → after for
   allocated, left to allocate, money left in budgets, and each category's remaining. **Apply**
   saves everything from this month onwards; **Reset** discards it.
+- **Suggest from my spending** (in What if, or from the empty Budgets page): fills in a monthly
+  amount per category from your average net spending over the last 3, 6 or 12 complete months,
+  rounded up to $10.
+  - It covers categories you spent in during at least half of those months, averaging $20 or more.
+  - Categories you already budget for get their suggested new amount. Ones with no spending at
+    all are left alone.
+  - A budgeted parent category is suggested as a whole.
+  - Nothing is saved until you press **Apply**, so you can adjust each one or **Reset**.
 - **Month-end estimate** (in What if): spent so far, plus recurring bills still due this month,
   plus your usual day-to-day spending for the days left. "Usual" is your average daily money out
   over the last 90 days, excluding transfers and recurring bills, so bills aren't counted twice.

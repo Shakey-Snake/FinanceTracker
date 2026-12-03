@@ -343,3 +343,82 @@ describe('Home and transfers', () => {
     expect(await within(dialog).findByText('Marked 1 pair as transfers.')).toBeInTheDocument();
   });
 });
+
+describe('Budget suggestions', () => {
+  const suggestions = {
+    months: ['2026-09', '2026-10', '2026-11'],
+    suggestions: [
+      // Groceries already budgeted at $600; average says $650.
+      {
+        categoryId: 2,
+        monthlyCents: [64000, 66000, 64500],
+        averageCents: 64833,
+        suggestedCents: 65000,
+        currentBudgetCents: 60000,
+      },
+      // Food & drink (1) has regular spending but no budget yet.
+      {
+        categoryId: 1,
+        monthlyCents: [9000, 11000, 10000],
+        averageCents: 10000,
+        suggestedCents: 10000,
+        currentBudgetCents: null,
+      },
+    ],
+  };
+
+  it('fills in suggested amounts as unsaved changes, with each average shown', async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /budgets': () => month(),
+      'GET /budgets/suggestions': () => suggestions,
+      'PATCH /budgets/1': () => budget({ id: 1, categoryId: 2 }),
+      'POST /budgets': () => ({ status: 201, body: budget({ id: 9, categoryId: 1 }) }),
+    });
+    renderAt('/budgets/what-if');
+    const panel = await screen.findByRole('region', { name: 'Suggest budgets' });
+    fireEvent.click(within(panel).getByRole('button', { name: '3 mo' }));
+
+    expect(
+      await within(panel).findByText(/Filled in 2 budgets from your average monthly spending/),
+    ).toBeInTheDocument();
+    expect(api.find('GET', '/budgets/suggestions')[0]!.query.get('months')).toBe('3');
+    expect(screen.getByLabelText('Groceries monthly amount')).toHaveValue('650');
+    expect(screen.getByLabelText('Food & drink monthly amount')).toHaveValue('100');
+    expect(screen.getByText('Groceries').closest('li')).toHaveTextContent(
+      'Averaged $648.33/month over the last 3 months',
+    );
+    // Nothing saved yet.
+    expect(api.calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply 2 changes' }));
+    await waitFor(() => expect(api.find('POST', '/budgets')).toHaveLength(1));
+    expect(api.find('PATCH', '/budgets/1')[0]!.body).toEqual({
+      amountCents: 65000,
+      fromMonth: thisMonthNz(),
+    });
+    expect(api.find('POST', '/budgets')[0]!.body).toMatchObject({
+      categoryId: 1,
+      amountCents: 10000,
+    });
+  });
+
+  it('runs automatically when opened from the Budgets page', async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      'GET /budgets': () => month(),
+      'GET /budgets/suggestions': () => suggestions,
+    });
+    renderAt('/budgets/what-if?suggest=6');
+    expect(await screen.findByText(/Filled in 2 budgets/)).toBeInTheDocument();
+    expect(api.find('GET', '/budgets/suggestions')[0]!.query.get('months')).toBe('6');
+  });
+
+  it('the empty Budgets page links to suggestions', async () => {
+    mockApi(baseRoutes());
+    renderAt('/budgets');
+    expect(
+      await screen.findByRole('link', { name: 'Suggest budgets from my spending' }),
+    ).toHaveAttribute('href', '/budgets/what-if?suggest=3');
+  });
+});

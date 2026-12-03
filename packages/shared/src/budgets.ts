@@ -83,3 +83,29 @@ export const dashboardSchema = z.object({
   uncategorisedCount: z.number().int(),
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;
+
+export const budgetSuggestionsQuerySchema = z.object({
+  months: z.coerce
+    .number()
+    .int()
+    .refine((n) => [3, 6, 12].includes(n), 'Use 3, 6 or 12')
+    .default(3),
+});
+
+export const budgetSuggestionsSchema = z.object({
+  /** The complete months the averages cover, oldest first. */
+  months: z.array(z.string()),
+  suggestions: z.array(
+    z.object({
+      categoryId: z.number().int(),
+      /** Net spending in each of `months`. */
+      monthlyCents: z.array(z.number().int()),
+      averageCents: z.number().int(),
+      /** The average rounded up to the next $10. */
+      suggestedCents: z.number().int(),
+      /** This month's budget for the category, if it has one. */
+      currentBudgetCents: z.number().int().nullable(),
+    }),
+  ),
+});
+export type BudgetSuggestions = z.infer<typeof budgetSuggestionsSchema>;
