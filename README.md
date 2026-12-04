@@ -174,35 +174,36 @@ Don't use `tailscale funnel`: it would put the app on the public internet.
 The phone can only sync while the PC is on and the app is running. Also turn off sleep when
 plugged in (Settings → System → Power).
 
-**Option A: pm2** (restarts the app if it crashes)
-
-```powershell
-npm install -g pm2 pm2-windows-startup
-```
+Install it as a background task that starts at boot, before anyone logs in, and restarts the app
+if it crashes:
 
 ```powershell
 npm run build
 ```
 
 ```powershell
-pm2 start npm --name finance-tracker --cwd C:\dev\finance-tracker -- start
+npm run service:install
 ```
 
-```powershell
-pm2 save
-```
+Windows asks for administrator rights (a UAC prompt) to register the task. The task itself runs
+as you with normal rights, and no password is stored. The script checks that the app is built and
+`.env` has a `SESSION_SECRET`, starts the app and waits until it answers. If `npm start` is
+already running in a terminal, stop it first (Ctrl+C): the script won't start a second copy on
+the same port.
 
-```powershell
-pm2-startup install
-```
+| Command                     | What it does                                                   |
+| --------------------------- | -------------------------------------------------------------- |
+| `npm run service:status`    | Is the task installed, and is the app answering?               |
+| `npm run service:restart`   | Restart the app. Do this after `npm run build` to use new code |
+| `npm run service:stop`      | Stop it until the next restart or boot                         |
+| `npm run service:uninstall` | Stop it and remove the task. Your data and logs are left alone |
 
-Useful commands: `pm2 status`, `pm2 logs finance-tracker`, `pm2 restart finance-tracker` (after
-`npm run build`).
-
-**Option B: Task Scheduler** (nothing extra to install). Create a task that runs **At log on**
-with the action `cmd.exe`, arguments `/c npm start`, and start-in folder
-`C:\dev\finance-tracker`. Tick "Run whether user is logged on or not" if you want it before you
-log in.
+- **Logs:** `data\logs\server.log`. Past 10 MB it starts a new file and keeps one old copy
+  (`server.log.1`).
+- **If the app crashes,** it restarts after 10 seconds. A clean shutdown stays stopped.
+- **In Task Scheduler** it's the task called "Finance Tracker". The scripts are in
+  [scripts/service](scripts/service).
+- **Tailscale** remembers its `serve` setting across reboots, so the phone address keeps working.
 
 ## Security
 
@@ -228,23 +229,24 @@ log in.
 
 ## Scripts (run from repo root)
 
-| Script                                              | What it does                                                                            |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `npm run dev`                                       | Server + web in watch mode                                                              |
-| `npm run build`                                     | Build web (`apps/web/dist`) then server (`apps/server/dist`)                            |
-| `npm start`                                         | Run the production build on `PORT` (default 3000)                                       |
-| `npm test` / `npm run test:watch`                   | Vitest across all packages                                                              |
-| `npm run typecheck`                                 | `tsc` in every workspace                                                                |
-| `npm run lint`                                      | ESLint                                                                                  |
-| `npm run format` / `npm run format:check`           | Prettier                                                                                |
-| `npm run db:generate`                               | Create a new Drizzle migration from `apps/server/src/db/schema.ts`                      |
-| `npm run db:migrate`                                | Apply migrations manually (the server also does it at startup)                          |
-| `npm run sync` (`-- --refresh`, `-- --user <name>`) | Sync everyone with Akahu connected (or one person) from the command line                |
-| `npm run set-pin` (`-- --user <name>`)              | Set up the first person, or change a PIN (signs them out everywhere)                    |
-| `npm run users`                                     | List, add, rename and remove people (see [More than one person](#more-than-one-person)) |
-| `npm run demo`                                      | Build, then run with fake Akahu data on http://localhost:3001                           |
-| `npm run icons`                                     | Regenerate the app icons in `apps/web/public/icons`                                     |
-| `npm run test:e2e`                                  | Build, then run the browser smoke tests against your real Akahu data                    |
+| Script                                                               | What it does                                                                                                |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                                                        | Server + web in watch mode                                                                                  |
+| `npm run build`                                                      | Build web (`apps/web/dist`) then server (`apps/server/dist`)                                                |
+| `npm start`                                                          | Run the production build on `PORT` (default 3000)                                                           |
+| `npm test` / `npm run test:watch`                                    | Vitest across all packages                                                                                  |
+| `npm run typecheck`                                                  | `tsc` in every workspace                                                                                    |
+| `npm run lint`                                                       | ESLint                                                                                                      |
+| `npm run format` / `npm run format:check`                            | Prettier                                                                                                    |
+| `npm run db:generate`                                                | Create a new Drizzle migration from `apps/server/src/db/schema.ts`                                          |
+| `npm run db:migrate`                                                 | Apply migrations manually (the server also does it at startup)                                              |
+| `npm run sync` (`-- --refresh`, `-- --user <name>`)                  | Sync everyone with Akahu connected (or one person) from the command line                                    |
+| `npm run set-pin` (`-- --user <name>`)                               | Set up the first person, or change a PIN (signs them out everywhere)                                        |
+| `npm run users`                                                      | List, add, rename and remove people (see [More than one person](#more-than-one-person))                     |
+| `npm run demo`                                                       | Build, then run with fake Akahu data on http://localhost:3001                                               |
+| `npm run icons`                                                      | Regenerate the app icons in `apps/web/public/icons`                                                         |
+| `npm run service:install` (`restart`, `stop`, `status`, `uninstall`) | Run the app in the background from boot (see [Start automatically](#start-automatically-when-the-pc-boots)) |
+| `npm run test:e2e`                                                   | Build, then run the browser smoke tests against your real Akahu data                                        |
 
 ## Akahu sync
 
