@@ -44,6 +44,8 @@ export interface BuildAppOptions {
   config: AppConfig;
   /** Serve the built web app. Defaults to true in production. */
   serveWeb?: boolean;
+  /** Where the built web app is (tests). */
+  webDir?: string;
   logger?: boolean;
   /** Run the cron sync schedule. Defaults to true outside tests. */
   startScheduler?: boolean;
@@ -58,6 +60,7 @@ export interface BuildAppOptions {
 export async function buildApp({
   config,
   serveWeb = config.env === 'production',
+  webDir = webDistDir,
   logger = config.env !== 'test',
   startScheduler = config.env !== 'test',
   akahuClient,
@@ -159,12 +162,14 @@ export async function buildApp({
   );
 
   if (serveWeb) {
-    if (!fs.existsSync(webDistDir)) {
-      app.log.warn(`Web build not found at ${webDistDir}. Run "npm run build" first.`);
+    if (!fs.existsSync(webDir)) {
+      app.log.warn(`Web build not found at ${webDir}. Run "npm run build" first.`);
     } else {
       await app.register(fastifyStatic, {
-        root: webDistDir,
-        wildcard: false,
+        root: webDir,
+        // Look files up when they're requested, so a rebuild while the server runs is served
+        // straight away (a fixed list from start-up would miss every new file).
+        wildcard: true,
         // We set Cache-Control ourselves below; the plugin's default would override it.
         cacheControl: false,
         setHeaders: (res, filePath) => {
@@ -176,9 +181,13 @@ export async function buildApp({
           }
         },
       });
-      // SPA fallback: any non-API GET returns index.html so client routing works.
+      // SPA fallback: any non-API GET for a page returns index.html so client routing works.
+      // A missing file (an old build's script, say) is a real 404: sending the page instead
+      // would make the browser try to run HTML as code, and the service worker could keep it.
       app.setNotFoundHandler((req, reply) => {
-        if (req.method === 'GET' && !req.url.startsWith('/api')) {
+        const path = req.url.split('?')[0]!;
+        const isFile = path.startsWith('/assets/') || /\.[a-z0-9]+$/i.test(path);
+        if (req.method === 'GET' && !req.url.startsWith('/api') && !isFile) {
           return reply.sendFile('index.html');
         }
         return reply.code(404).send({ error: 'Not Found' });

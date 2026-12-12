@@ -6,6 +6,7 @@ import {
   applyRulesResultSchema,
   authStatusSchema,
   budgetMonthSchema,
+  budgetPlanSchema,
   budgetSuggestionsSchema,
   budgetStatusSchema,
   dashboardSchema,
@@ -34,6 +35,9 @@ import {
   type AuthStatus,
   type BudgetInput,
   type BudgetMonth,
+  type BudgetPlan,
+  type BudgetPlanInput,
+  type BudgetPlanUpdate,
   type BudgetSuggestions,
   type BudgetStatus,
   type BudgetUpdate,
@@ -147,6 +151,16 @@ export const api = {
     budgetStatusSchema.parse(await send('POST', '/budgets', body)),
   updateBudget: async (id: number, body: BudgetUpdate): Promise<BudgetStatus> =>
     budgetStatusSchema.parse(await send('PATCH', `/budgets/${id}`, body)),
+  createBudgetPlan: async (body: BudgetPlanInput): Promise<BudgetPlan> =>
+    budgetPlanSchema.parse(await send('POST', '/budgets/plans', body)),
+  updateBudgetPlan: async (id: number, body: BudgetPlanUpdate): Promise<BudgetPlan> =>
+    budgetPlanSchema.parse(await send('PATCH', `/budgets/plans/${id}`, body)),
+  deleteBudgetPlan: async (id: number) => {
+    await send('DELETE', `/budgets/plans/${id}`);
+  },
+  /** Choose the plan a month uses (null = the default plan). */
+  setMonthPlan: async (month: string, planId: number | null): Promise<BudgetMonth> =>
+    budgetMonthSchema.parse(await send('PUT', '/budgets/plan-month', { month, planId })),
   deleteBudget: async (id: number) => {
     await send('DELETE', `/budgets/${id}`);
   },

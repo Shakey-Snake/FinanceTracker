@@ -11,7 +11,8 @@
 const VERSION = 'v2';
 const CACHE_PREFIX = 'finance-tracker-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${VERSION}`;
-const ASSET_CACHE = `${CACHE_PREFIX}assets`;
+// v2: older servers could answer a missing script with the app page; drop anything cached then.
+const ASSET_CACHE = `${CACHE_PREFIX}assets-v2`;
 const API_CACHE = `${CACHE_PREFIX}api-${VERSION}`;
 const KEEP = new Set([SHELL_CACHE, ASSET_CACHE, API_CACHE]);
 
@@ -103,7 +104,9 @@ self.addEventListener('fetch', (event) => {
         const hit = await cache.match(request);
         if (hit) return hit;
         const res = await fetch(request);
-        if (res.ok) cache.put(request, res.clone());
+        // Never keep a page in place of a script or stylesheet.
+        const isHtml = (res.headers.get('Content-Type') ?? '').includes('text/html');
+        if (res.ok && !isHtml) cache.put(request, res.clone());
         return res;
       }),
     );

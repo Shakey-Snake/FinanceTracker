@@ -146,10 +146,9 @@ try {
         Say "Task '$TaskName': $($task.State) (runs as $($task.Principal.UserId), at boot)"
         Say "Last started: $($info.LastRunTime)"
       }
-      $procs = @(Get-ServerProcesses)
       $url = "http://127.0.0.1:$($envValues.PORT)/api/health"
       if (Test-Health $url 2) {
-        Say "App: answering at http://localhost:$($envValues.PORT) ($($procs.Count) node process(es))" 'Green'
+        Say "App: answering at http://localhost:$($envValues.PORT)" 'Green'
       } else {
         Say 'App: not answering' 'Yellow'
       }

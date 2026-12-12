@@ -34,6 +34,13 @@ const status = (
 const month = (overrides: Partial<BudgetMonth> = {}): BudgetMonth => ({
   month: '2026-12',
   elapsed: 0.5,
+  plan: { id: 1, name: 'Standard', isDefault: true },
+  planChosen: false,
+  plans: [{ id: 1, name: 'Standard', isDefault: true, budgetCount: 2 }],
+  incomeReceivedCents: 0,
+  incomeStillDueCents: 0,
+  estimatedIncomeCents: 0,
+  incomeEstimateBasis: 'recurring',
   budgets: [status(2, 200000, 200000), status(11, 60000, 30000, -5000)],
   totalAvailableCents: 255000,
   totalSpentCents: 230000,

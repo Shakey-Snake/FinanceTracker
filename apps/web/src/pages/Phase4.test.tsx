@@ -53,6 +53,13 @@ const month = (over: Record<string, unknown> = {}) => ({
   projectedMonthSpendCents: 120000,
   dailyVariableSpendCents: 2000,
   elapsed: 0.5,
+  plan: { id: 1, name: 'Standard', isDefault: true },
+  planChosen: false,
+  plans: [{ id: 1, name: 'Standard', isDefault: true, budgetCount: 2 }],
+  incomeReceivedCents: 0,
+  incomeStillDueCents: 0,
+  estimatedIncomeCents: 0,
+  incomeEstimateBasis: 'recurring',
   ...over,
 });
 

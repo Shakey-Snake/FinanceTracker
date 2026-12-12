@@ -149,8 +149,13 @@ describe('budgets', () => {
       carriedCents: 2000,
       availableCents: 12000,
     });
-    // Before it started, the budget doesn't exist.
-    expect((await month(addMonths(m2, -1))).budgets).toHaveLength(0);
+    // Earlier months show the budget too (at its first amount), with nothing carried in: rollover
+    // only counts from the start month.
+    expect((await month(addMonths(m2, -1))).budgets[0]).toMatchObject({
+      amountCents: 10000,
+      carriedCents: 0,
+      availableCents: 10000,
+    });
   });
 
   it('without rollover each month starts fresh', async () => {

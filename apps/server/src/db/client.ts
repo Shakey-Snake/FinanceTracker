@@ -25,8 +25,26 @@ export function openDb(dbPath: string): DbHandle {
   return { db, sqlite, close: () => sqlite.close() };
 }
 
-export function runMigrations(db: Db): void {
-  migrate(db, { migrationsFolder: migrationsDir });
+export function runMigrations(db: Db, migrationsFolder = migrationsDir): void {
+  migrate(db, { migrationsFolder });
+}
+
+/**
+ * A copy of the migrations folder that stops before `tag` (tests: build a database as an older
+ * version left it). Returns the copy's path, inside `intoDir`.
+ */
+export function migrationsBefore(tag: string, intoDir: string): string {
+  const out = path.join(intoDir, 'migrations');
+  fs.cpSync(migrationsDir, out, { recursive: true });
+  const journalPath = path.join(out, 'meta', '_journal.json');
+  const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
+    entries: Array<{ idx: number; tag: string }>;
+  };
+  const cut = journal.entries.findIndex((e) => e.tag === tag);
+  if (cut < 0) throw new Error(`No migration ${tag}`);
+  journal.entries = journal.entries.slice(0, cut);
+  fs.writeFileSync(journalPath, JSON.stringify(journal));
+  return out;
 }
 
 export function pingDb(sqlite: Database.Database): boolean {

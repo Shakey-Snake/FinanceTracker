@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, FlaskConical, Pencil, Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
-import type { BudgetMonth, BudgetStatus } from '@finance/shared';
+import type { BudgetMonth, BudgetPlan, BudgetStatus } from '@finance/shared';
 import { PageHeader } from '@/components/Layout';
 import { PlanTabs } from '@/components/PlanTabs';
 import { CategoryDot, CategorySelect } from '@/components/CategorySelect';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Field, Input } from '@/components/ui/input';
+import { Field, Input, NativeSelect } from '@/components/ui/input';
 import { BudgetBar } from '@/components/ui/progress';
 import { Sheet, SheetContent, SheetFooter } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
@@ -45,6 +45,7 @@ export function BudgetsPage() {
   });
   const [editing, setEditing] = useState<Editing | null>(null);
   const [totalOpen, setTotalOpen] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
 
   const b = data.data;
   const totalProgress =
@@ -109,6 +110,9 @@ export function BudgetsPage() {
       {data.isPending && <p className="text-muted-foreground py-8 text-center text-sm">Loading…</p>}
       {data.isError && <p className="text-destructive text-sm">{data.error.message}</p>}
 
+      {b && <PlanPicker b={b} month={month} onManage={() => setPlansOpen(true)} />}
+      {b && <IncomeCard b={b} />}
+
       {b && (
         <TotalBudgetCard
           b={b}
@@ -157,7 +161,9 @@ export function BudgetsPage() {
 
       {b && b.budgets.length === 0 && (
         <div className="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
-          <p>No budgets for {monthLabel(month, true)}.</p>
+          <p>
+            No budgets in {b.plan.name} for {monthLabel(month, true)}.
+          </p>
           <p className="mt-1">Tap New to set a monthly limit for a category, e.g. Groceries.</p>
           <Button asChild size="sm" className="mt-3">
             <Link to="/budgets/what-if?suggest=3">Suggest budgets from my spending</Link>
@@ -189,13 +195,286 @@ export function BudgetsPage() {
         onOpenChange={setTotalOpen}
         current={b?.totalBudgetCents ?? null}
       />
+      {b && (
+        <PlansSheet
+          open={plansOpen}
+          onOpenChange={setPlansOpen}
+          plans={b.plans}
+          current={b.plan.id}
+          month={month}
+        />
+      )}
       <BudgetSheet
         editing={editing}
         tree={tree}
         month={month}
+        planId={b?.plan.id}
         budgeted={new Set(b?.budgets.map((x) => x.categoryId))}
         onClose={() => setEditing(null)}
       />
+    </div>
+  );
+}
+
+/** Choose which budget plan this month uses. */
+function PlanPicker({
+  b,
+  month,
+  onManage,
+}: {
+  b: BudgetMonth;
+  month: string;
+  onManage: () => void;
+}) {
+  const qc = useQueryClient();
+  const choose = useMutation({
+    mutationFn: (planId: number) => api.setMonthPlan(month, planId),
+    onSuccess: () => invalidateCategorisation(qc),
+  });
+  return (
+    <div className="mb-4">
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Field label="Budget plan" htmlFor="budget-plan">
+            <NativeSelect
+              id="budget-plan"
+              value={String(b.plan.id)}
+              disabled={choose.isPending}
+              onChange={(e) => choose.mutate(Number(e.target.value))}
+            >
+              {b.plans.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.isDefault ? ' (default)' : ''}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+        <Button variant="outline" className="h-10" onClick={onManage}>
+          Manage plans
+        </Button>
+      </div>
+      {choose.error && <p className="text-destructive mt-1 text-sm">{choose.error.message}</p>}
+    </div>
+  );
+}
+
+const INCOME_BASIS: Record<BudgetMonth['incomeEstimateBasis'], string> = {
+  actual: 'What came in this month.',
+  recurring: 'Received so far plus your recurring income still due.',
+  average:
+    'About your average over the last 3 months (add your pay under Recurring for a better estimate).',
+};
+
+/** Estimated income for the month, and what's left once the budgets are taken out. */
+function IncomeCard({ b }: { b: BudgetMonth }) {
+  const past = b.incomeEstimateBasis === 'actual';
+  const left = b.estimatedIncomeCents - b.allocatedCents;
+  return (
+    <Card className="mb-4 gap-3 py-4">
+      <CardContent className="grid gap-2">
+        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          {past ? 'Income' : 'Estimated income'}
+        </p>
+        <p className="text-2xl font-semibold tabular-nums">{formatCents(b.estimatedIncomeCents)}</p>
+        {!past && (
+          <p className="text-muted-foreground text-xs tabular-nums">
+            {formatCents(b.incomeReceivedCents)} received · {formatCents(b.incomeStillDueCents)}{' '}
+            still to come
+          </p>
+        )}
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+          <dt className="text-muted-foreground">Budgeted</dt>
+          <dd className="text-right tabular-nums">{formatCents(b.allocatedCents)}</dd>
+          <dt className="text-muted-foreground">Left after budgets</dt>
+          <dd className={cn('text-right tabular-nums', left < 0 && 'text-destructive')}>
+            {left < 0 ? `${formatCents(-left)} short` : formatCents(left)}
+          </dd>
+        </dl>
+        <p className="text-muted-foreground text-xs">{INCOME_BASIS[b.incomeEstimateBasis]}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Create, rename, delete and pick the default budget plan. */
+function PlansSheet({
+  open,
+  onOpenChange,
+  plans,
+  current,
+  month,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  plans: BudgetPlan[];
+  current: number;
+  month: string;
+}) {
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const [copyFrom, setCopyFrom] = useState(String(current));
+  const [useNow, setUseNow] = useState(true);
+  useEffect(() => {
+    if (!open) return;
+    setName('');
+    setCopyFrom(String(current));
+    setUseNow(true);
+  }, [open, current]);
+
+  const done = () => invalidateCategorisation(qc);
+  const create = useMutation({
+    mutationFn: async () => {
+      const plan = await api.createBudgetPlan({
+        name,
+        copyFromPlanId: copyFrom ? Number(copyFrom) : undefined,
+      });
+      if (useNow) await api.setMonthPlan(month, plan.id);
+      return plan;
+    },
+    onSuccess: async () => {
+      setName('');
+      await done();
+    },
+  });
+  const error = create.error;
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        title="Budget plans"
+        description="Each plan is its own set of budgets. Every month uses the default plan unless you pick another for it."
+      >
+        <ul className="mb-6 grid gap-2">
+          {plans.map((p) => (
+            <li key={p.id}>
+              <PlanRow plan={p} onChanged={done} />
+            </li>
+          ))}
+        </ul>
+
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) create.mutate();
+          }}
+        >
+          <p className="text-sm font-medium">New plan</p>
+          <Field label="Name" htmlFor="plan-name">
+            <Input
+              id="plan-name"
+              placeholder="e.g. Christmas"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={40}
+              required
+            />
+          </Field>
+          <Field label="Start with" htmlFor="plan-copy">
+            <NativeSelect
+              id="plan-copy"
+              value={copyFrom}
+              onChange={(e) => setCopyFrom(e.target.value)}
+            >
+              {plans.map((p) => (
+                <option key={p.id} value={p.id}>
+                  A copy of {p.name}
+                </option>
+              ))}
+              <option value="">No budgets</option>
+            </NativeSelect>
+          </Field>
+          <label className="flex items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="accent-primary size-4"
+              checked={useNow}
+              onChange={(e) => setUseNow(e.target.checked)}
+            />
+            Use it for {monthLabel(month)}
+          </label>
+          {error && <p className="text-destructive text-sm">{error.message}</p>}
+          <SheetFooter>
+            <Button type="submit" disabled={!name.trim() || create.isPending}>
+              {create.isPending ? 'Creating…' : 'Create plan'}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function PlanRow({ plan, onChanged }: { plan: BudgetPlan; onChanged: () => Promise<unknown> }) {
+  const [name, setName] = useState(plan.name);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => setName(plan.name), [plan.name]);
+  const rename = useMutation({
+    mutationFn: () => api.updateBudgetPlan(plan.id, { name }),
+    onSuccess: onChanged,
+  });
+  const makeDefault = useMutation({
+    mutationFn: () => api.updateBudgetPlan(plan.id, { isDefault: true }),
+    onSuccess: onChanged,
+  });
+  const remove = useMutation({
+    mutationFn: () => api.deleteBudgetPlan(plan.id),
+    onSuccess: onChanged,
+  });
+  const error = rename.error ?? makeDefault.error ?? remove.error;
+  const count = `${plan.budgetCount} budget${plan.budgetCount === 1 ? '' : 's'}`;
+
+  return (
+    <div className="rounded-xl border px-3 py-3">
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim() && name !== plan.name) rename.mutate();
+        }}
+      >
+        <div className="grid min-w-0 flex-1 gap-1">
+          <p className="text-muted-foreground text-xs">
+            {plan.isDefault ? 'Default · ' : ''}
+            {count}
+          </p>
+          <Input
+            aria-label={`${plan.name} plan name`}
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        {name.trim() && name !== plan.name && (
+          <Button type="submit" variant="outline" className="h-10" disabled={rename.isPending}>
+            Rename
+          </Button>
+        )}
+      </form>
+      {!plan.isDefault && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={makeDefault.isPending}
+            onClick={() => makeDefault.mutate()}
+          >
+            Make default
+          </Button>
+          <Button
+            size="sm"
+            variant={confirmDelete ? 'destructive' : 'outline'}
+            className={confirmDelete ? undefined : 'text-destructive'}
+            disabled={remove.isPending}
+            onClick={() => (confirmDelete ? remove.mutate() : setConfirmDelete(true))}
+          >
+            {confirmDelete ? `Delete ${plan.name} and its ${count}` : 'Delete'}
+          </Button>
+        </div>
+      )}
+      {error && <p className="text-destructive mt-2 text-sm">{error.message}</p>}
     </div>
   );
 }
@@ -268,12 +547,14 @@ function BudgetSheet({
   editing,
   tree,
   month,
+  planId,
   budgeted,
   onClose,
 }: {
   editing: Editing | null;
   tree: CategoryTree;
   month: string;
+  planId?: number;
   budgeted: Set<number>;
   onClose: () => void;
 }) {
@@ -313,6 +594,7 @@ function BudgetSheet({
             rollover,
             // Start in the month being viewed (or now, if viewing a future month).
             startMonth: month < thisMonth() ? month : thisMonth(),
+            planId,
           }),
     onSuccess: done,
   });
@@ -324,7 +606,9 @@ function BudgetSheet({
       {editing && (
         <SheetContent
           title={budget ? `${tree.label(budget.categoryId)} budget` : 'New budget'}
-          description={budget ? `Started ${monthLabel(budget.startMonth)}` : undefined}
+          description={
+            budget?.rollover ? `Rollover counts from ${monthLabel(budget.startMonth)}` : undefined
+          }
         >
           <form
             className="grid gap-4"

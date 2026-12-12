@@ -1,10 +1,18 @@
 import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
-import type { BudgetMonth, BudgetStatus } from '@finance/shared';
+import type { BudgetMonth, BudgetPlan, BudgetStatus } from '@finance/shared';
 import type { Db } from '../db/client';
-import { budgetAmounts, budgets, categories, recurringEvents, transactions } from '../db/schema';
+import {
+  budgetAmounts,
+  budgetPlanMonths,
+  budgetPlans,
+  budgets,
+  categories,
+  recurringEvents,
+  transactions,
+} from '../db/schema';
 import { getSetting } from '../db/settings';
 import { matchKeyFor } from '../recurring/detect';
-import { billsStillDue } from '../recurring/service';
+import { billsStillDue, incomeStillDue } from '../recurring/service';
 import { nzDate } from '../lib/dates';
 
 // All budget maths happens on NZ calendar months ("YYYY-MM") using transactions.posted_on.
@@ -92,13 +100,120 @@ function amountHistory(db: Db): Map<number, Array<{ fromMonth: string; amountCen
   return out;
 }
 
-export function computeBudgetMonth(db: Db, month: string, now = new Date()): BudgetMonth {
-  const all = db.select().from(budgets).orderBy(asc(budgets.id)).all();
-  const active = all.filter((b) => b.startMonth <= month);
+/** Every plan, default first, then by name. */
+export function listPlans(db: Db): BudgetPlan[] {
+  const counts = new Map(
+    db
+      .select({ planId: budgets.planId, n: sql<number>`count(*)` })
+      .from(budgets)
+      .groupBy(budgets.planId)
+      .all()
+      .map((r) => [r.planId, Number(r.n)]),
+  );
+  return db
+    .select()
+    .from(budgetPlans)
+    .all()
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      isDefault: p.isDefault,
+      budgetCount: counts.get(p.id) ?? 0,
+    }))
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+}
+
+/** Which plan each month uses: the months that picked one, and the default for the rest. */
+export function planResolver(db: Db): { planFor: (month: string) => number; chosen: Set<string> } {
+  const def =
+    db.select({ id: budgetPlans.id }).from(budgetPlans).where(eq(budgetPlans.isDefault, true)).get()
+      ?.id ??
+    db.select({ id: budgetPlans.id }).from(budgetPlans).orderBy(asc(budgetPlans.id)).get()?.id ??
+    1;
+  const picked = new Map(
+    db
+      .select()
+      .from(budgetPlanMonths)
+      .all()
+      .map((r) => [r.month, r.planId]),
+  );
+  return { planFor: (m) => picked.get(m) ?? def, chosen: new Set(picked.keys()) };
+}
+
+/**
+ * Income for a month: what's come in so far plus what's still expected. Income is money in
+ * that's in an income category or uncategorised (refunds in spending categories already reduce
+ * that spending, so they don't count here).
+ */
+export function estimateMonthIncome(db: Db, month: string, now = new Date()) {
+  const receivedIn = (from: string, to: string) =>
+    Number(
+      db
+        .select({
+          n: sql<number>`coalesce(sum(${transactions.amountCents}), 0)`,
+        })
+        .from(transactions)
+        .leftJoin(categories, eq(categories.id, transactions.categoryId))
+        .where(
+          and(
+            eq(transactions.isTransfer, false),
+            sql`${transactions.amountCents} > 0`,
+            sql`coalesce(${categories.type}, 'income') = 'income'`,
+            gte(transactions.postedOn, `${from}-01`),
+            lte(transactions.postedOn, `${to}-31`),
+          ),
+        )
+        .get()?.n ?? 0,
+    );
+  const received = receivedIn(month, month);
+  const cur = currentMonth(now);
+  if (month < cur) {
+    return { received, stillDue: 0, estimated: received, basis: 'actual' as const };
+  }
+  const hasRecurringIncome = db
+    .select({ id: recurringEvents.id })
+    .from(recurringEvents)
+    .where(and(eq(recurringEvents.isActive, true), sql`${recurringEvents.amountCents} > 0`))
+    .get();
+  if (hasRecurringIncome) {
+    const stillDue = incomeStillDue(db, month, now);
+    return { received, stillDue, estimated: received + stillDue, basis: 'recurring' as const };
+  }
+  // No recurring income set up: expect about what came in over the last 3 complete months.
+  const average = Math.round(receivedIn(addMonths(cur, -3), addMonths(cur, -1)) / 3);
+  const estimated = Math.max(received, average);
+  return { received, stillDue: estimated - received, estimated, basis: 'average' as const };
+}
+
+export function computeBudgetMonth(
+  db: Db,
+  month: string,
+  now = new Date(),
+  /** Work out a particular plan's budgets instead of the one the month uses. */
+  opts: { planId?: number } = {},
+): BudgetMonth {
+  const plans = listPlans(db);
+  const { planFor, chosen } = planResolver(db);
+  const planId = opts.planId ?? planFor(month);
+  const plan = plans.find((p) => p.id === planId) ?? plans[0]!;
+  // Every budget in the plan applies to every month that uses the plan, including months before
+  // it was set up, so looking back shows how past spending compares. Rollover only counts from
+  // the budget's start month, and only through months that use the same plan.
+  const active = db
+    .select()
+    .from(budgets)
+    .where(eq(budgets.planId, plan.id))
+    .orderBy(asc(budgets.id))
+    .all();
   const history = amountHistory(db);
-  /** The amount in force for a budget in month m (falls back to the current amount). */
-  const amountIn = (b: (typeof all)[number], m: string) =>
-    history.get(b.id)?.find((h) => h.fromMonth <= m)?.amountCents ?? b.amountCents;
+  /**
+   * The amount in force for a budget in month m. Before its first recorded amount, the first
+   * amount applies (falling back to the current amount if there's no history at all).
+   */
+  const amountIn = (b: (typeof active)[number], m: string) => {
+    const list = history.get(b.id);
+    return (list?.find((h) => h.fromMonth <= m) ?? list?.at(-1))?.amountCents ?? b.amountCents;
+  };
 
   const cats = db
     .select({ id: categories.id, parentId: categories.parentId, type: categories.type })
@@ -125,6 +240,7 @@ export function computeBudgetMonth(db: Db, month: string, now = new Date()): Bud
     let carried = 0;
     if (b.rollover) {
       for (let m = b.startMonth; m < month; m = addMonths(m, 1)) {
+        if (planFor(m) !== plan.id) continue; // another plan's month: nothing carries
         carried += amountIn(b, m) - spentIn(m, catIds);
       }
     }
@@ -174,8 +290,16 @@ export function computeBudgetMonth(db: Db, month: string, now = new Date()): Bud
   const totalSpent = counted.reduce((n, s) => n + s.spentCents, 0);
   const upcomingBills = billsStillDue(db, month, now);
   const projection = projectMonthSpend(db, month, now, totalSpent + unbudgeted, upcomingBills);
+  const income = estimateMonthIncome(db, month, now);
   return {
     month,
+    plan: { id: plan.id, name: plan.name, isDefault: plan.isDefault },
+    planChosen: chosen.has(month),
+    plans,
+    incomeReceivedCents: income.received,
+    incomeStillDueCents: income.stillDue,
+    estimatedIncomeCents: income.estimated,
+    incomeEstimateBasis: income.basis,
     elapsed: monthElapsed(month, now),
     budgets: statuses,
     totalAvailableCents: counted.reduce((n, s) => n + s.availableCents, 0),

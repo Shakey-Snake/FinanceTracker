@@ -168,23 +168,50 @@ export const transactionTags = sqliteTable(
 
 export const BUDGET_PERIODS = ['monthly'] as const;
 
-export const budgets = sqliteTable('budgets', {
+/**
+ * Named sets of budgets ("Normal", "Christmas"…). The default plan applies to every month
+ * unless a month picks another one (budget_plan_months).
+ */
+export const budgetPlans = sqliteTable('budget_plans', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  /** One budget per category. A parent's budget covers its sub-categories too. */
-  categoryId: integer('category_id')
-    .notNull()
-    .unique()
-    .references(() => categories.id, { onDelete: 'cascade' }),
-  period: text('period', { enum: BUDGET_PERIODS }).notNull().default('monthly'),
-  /** Positive amount allowed per period. */
-  amountCents: integer('amount_cents').notNull(),
-  /** Carry unspent (or overspent) amounts into the next period. */
-  rollover: integer('rollover', { mode: 'boolean' }).notNull().default(false),
-  /** First period (YYYY-MM) the budget applies to; rollover accumulates from here. */
-  startMonth: text('start_month').notNull(),
+  name: text('name').notNull().unique(),
+  isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull().default(nowIso),
-  updatedAt: text('updated_at').notNull().default(nowIso),
 });
+
+/** A month (YYYY-MM) that uses a plan other than the default. */
+export const budgetPlanMonths = sqliteTable('budget_plan_months', {
+  month: text('month').primaryKey(),
+  planId: integer('plan_id')
+    .notNull()
+    .references(() => budgetPlans.id, { onDelete: 'cascade' }),
+});
+
+export const budgets = sqliteTable(
+  'budgets',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /**
+     * The plan this budget belongs to (budget_plans.id). Not a database foreign key: SQLite can't
+     * add one to an existing table in place, so deleting a plan deletes its budgets in code.
+     */
+    planId: integer('plan_id').notNull(),
+    /** One budget per category per plan. A parent's budget covers its sub-categories too. */
+    categoryId: integer('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    period: text('period', { enum: BUDGET_PERIODS }).notNull().default('monthly'),
+    /** Positive amount allowed per period. */
+    amountCents: integer('amount_cents').notNull(),
+    /** Carry unspent (or overspent) amounts into the next period. */
+    rollover: integer('rollover', { mode: 'boolean' }).notNull().default(false),
+    /** First period (YYYY-MM) the budget applies to; rollover accumulates from here. */
+    startMonth: text('start_month').notNull(),
+    createdAt: text('created_at').notNull().default(nowIso),
+    updatedAt: text('updated_at').notNull().default(nowIso),
+  },
+  (t) => [uniqueIndex('budgets_plan_category_uq').on(t.planId, t.categoryId)],
+);
 
 /**
  * Amount history, so changing a budget takes effect from a given month without rewriting the

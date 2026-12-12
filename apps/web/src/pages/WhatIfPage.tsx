@@ -121,6 +121,7 @@ export function WhatIfPage() {
             categoryId: c.categoryId,
             amountCents: c.amountCents,
             startMonth: month,
+            planId: data.data?.plan.id,
           });
         }
       }

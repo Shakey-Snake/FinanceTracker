@@ -1,19 +1,37 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, count, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import {
   budgetInputSchema,
+  budgetPlanInputSchema,
+  budgetPlanMonthSchema,
+  budgetPlanUpdateSchema,
   budgetSuggestionsQuerySchema,
   budgetUpdateSchema,
   monthSchema,
   totalBudgetSchema,
   type BudgetMonth,
+  type BudgetPlan,
   type BudgetSuggestions,
   type Dashboard,
 } from '@finance/shared';
 import { z } from 'zod';
-import { computeBudgetMonth, currentMonth, TOTAL_BUDGET_KEY } from '../budgets/budget-calc';
+import {
+  computeBudgetMonth,
+  currentMonth,
+  listPlans,
+  planResolver,
+  TOTAL_BUDGET_KEY,
+} from '../budgets/budget-calc';
 import type { Db } from '../db/client';
-import { budgetAmounts, budgets, categories, settings, transactions } from '../db/schema';
+import {
+  budgetAmounts,
+  budgetPlanMonths,
+  budgetPlans,
+  budgets,
+  categories,
+  settings,
+  transactions,
+} from '../db/schema';
 import { setSetting } from '../db/settings';
 import { badRequest, conflict, notFound, parse, parseId } from '../lib/http';
 import { suggestBudgets } from '../budgets/suggestions';
@@ -34,8 +52,32 @@ function assertExpenseCategory(db: Db, id: number) {
   }
 }
 
+/** A budget's status in `month`, worked out within its own plan. */
 function budgetFor(db: Db, id: number, month: string) {
-  return computeBudgetMonth(db, month).budgets.find((b) => b.id === id) ?? null;
+  const row = db.select({ planId: budgets.planId }).from(budgets).where(eq(budgets.id, id)).get();
+  if (!row) return null;
+  return (
+    computeBudgetMonth(db, month, new Date(), { planId: row.planId }).budgets.find(
+      (b) => b.id === id,
+    ) ?? null
+  );
+}
+
+function planOrThrow(db: Db, id: number) {
+  const plan = db.select().from(budgetPlans).where(eq(budgetPlans.id, id)).get();
+  if (!plan) throw notFound('Budget plan');
+  return plan;
+}
+
+function assertPlanNameFree(db: Db, name: string, exceptId?: number) {
+  const clash = db
+    .select({ id: budgetPlans.id })
+    .from(budgetPlans)
+    .where(sql`lower(${budgetPlans.name}) = lower(${name})`)
+    .get();
+  if (clash && clash.id !== exceptId) {
+    throw conflict('There is already a plan with that name', 'DUPLICATE_PLAN');
+  }
 }
 
 export const budgetRoutes: FastifyPluginAsync = async (app) => {
@@ -49,20 +91,23 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
   app.post('/budgets', async (req, reply) => {
     const body = parse(budgetInputSchema, req.body);
     assertExpenseCategory(db(), body.categoryId);
+    const startMonth = body.startMonth ?? currentMonth();
+    const planId = body.planId ?? planResolver(db()).planFor(startMonth);
+    planOrThrow(db(), planId);
     if (
       db()
         .select({ id: budgets.id })
         .from(budgets)
-        .where(eq(budgets.categoryId, body.categoryId))
+        .where(and(eq(budgets.categoryId, body.categoryId), eq(budgets.planId, planId)))
         .get()
     ) {
-      throw conflict('That category already has a budget', 'DUPLICATE_BUDGET');
+      throw conflict('That category already has a budget in this plan', 'DUPLICATE_BUDGET');
     }
-    const startMonth = body.startMonth ?? currentMonth();
     const row = db().transaction((tx) => {
       const created = tx
         .insert(budgets)
         .values({
+          planId,
           categoryId: body.categoryId,
           amountCents: body.amountCents,
           rollover: body.rollover ?? false,
@@ -86,8 +131,9 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
     const current = db().select().from(budgets).where(eq(budgets.id, id)).get();
     if (!current) throw notFound('Budget');
     // A new amount applies from the given month (default: this month) onwards; earlier months
-    // keep what they had, so past results and rollover carried in don't change.
-    const fromMonth = [requestedFrom ?? currentMonth(), current.startMonth].sort().at(-1)!;
+    // keep what they had, so past results and rollover carried in don't change. (Months before
+    // the earliest amount use that earliest amount.)
+    const fromMonth = requestedFrom ?? currentMonth();
 
     db().transaction((tx) => {
       if (body.amountCents !== undefined) {
@@ -118,6 +164,104 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
     if (amountCents === null) db().delete(settings).where(eq(settings.key, TOTAL_BUDGET_KEY)).run();
     else setSetting(db(), TOTAL_BUDGET_KEY, String(amountCents));
     return { amountCents };
+  });
+
+  // --- Plans: named sets of budgets, one per month ----------------------------------------
+
+  app.get('/budgets/plans', async (): Promise<BudgetPlan[]> => listPlans(db()));
+
+  app.post('/budgets/plans', async (req, reply) => {
+    const { name, copyFromPlanId } = parse(budgetPlanInputSchema, req.body);
+    assertPlanNameFree(db(), name);
+    if (copyFromPlanId !== undefined) planOrThrow(db(), copyFromPlanId);
+    const id = db().transaction((tx) => {
+      const plan = tx.insert(budgetPlans).values({ name }).returning({ id: budgetPlans.id }).get();
+      if (copyFromPlanId !== undefined) {
+        const source = tx.select().from(budgets).where(eq(budgets.planId, copyFromPlanId)).all();
+        for (const b of source) {
+          const copy = tx
+            .insert(budgets)
+            .values({
+              planId: plan.id,
+              categoryId: b.categoryId,
+              period: b.period,
+              amountCents: b.amountCents,
+              rollover: b.rollover,
+              startMonth: b.startMonth,
+            })
+            .returning({ id: budgets.id })
+            .get();
+          const history = tx
+            .select()
+            .from(budgetAmounts)
+            .where(eq(budgetAmounts.budgetId, b.id))
+            .all();
+          for (const h of history) {
+            tx.insert(budgetAmounts)
+              .values({ budgetId: copy.id, fromMonth: h.fromMonth, amountCents: h.amountCents })
+              .run();
+          }
+        }
+      }
+      return plan.id;
+    });
+    return reply.code(201).send(listPlans(db()).find((p) => p.id === id));
+  });
+
+  app.patch('/budgets/plans/:id', async (req) => {
+    const id = parseId((req.params as { id: string }).id);
+    const body = parse(budgetPlanUpdateSchema, req.body);
+    planOrThrow(db(), id);
+    if (body.name !== undefined) assertPlanNameFree(db(), body.name, id);
+    db().transaction((tx) => {
+      if (body.name !== undefined) {
+        tx.update(budgetPlans).set({ name: body.name }).where(eq(budgetPlans.id, id)).run();
+      }
+      if (body.isDefault) {
+        tx.update(budgetPlans).set({ isDefault: false }).run();
+        tx.update(budgetPlans).set({ isDefault: true }).where(eq(budgetPlans.id, id)).run();
+        // Months that picked this plan now just use the default.
+        tx.delete(budgetPlanMonths).where(eq(budgetPlanMonths.planId, id)).run();
+      }
+    });
+    return listPlans(db()).find((p) => p.id === id);
+  });
+
+  app.delete('/budgets/plans/:id', async (req, reply) => {
+    const id = parseId((req.params as { id: string }).id);
+    const plan = planOrThrow(db(), id);
+    if (plan.isDefault) {
+      throw badRequest('Make another plan the default before deleting this one', 'DEFAULT_PLAN');
+    }
+    db().transaction((tx) => {
+      // Months that used it go back to the default; its budgets (and their history) go too.
+      tx.delete(budgetPlanMonths).where(eq(budgetPlanMonths.planId, id)).run();
+      const ids = tx
+        .select({ id: budgets.id })
+        .from(budgets)
+        .where(eq(budgets.planId, id))
+        .all()
+        .map((r) => r.id);
+      if (ids.length) tx.delete(budgets).where(inArray(budgets.id, ids)).run();
+      tx.delete(budgetPlans).where(eq(budgetPlans.id, id)).run();
+    });
+    return reply.code(204).send();
+  });
+
+  /** Choose which plan a month uses (null or the default plan = use the default). */
+  app.put('/budgets/plan-month', async (req): Promise<BudgetMonth> => {
+    const { month, planId } = parse(budgetPlanMonthSchema, req.body);
+    const plan = planId === null ? null : planOrThrow(db(), planId);
+    if (!plan || plan.isDefault) {
+      db().delete(budgetPlanMonths).where(eq(budgetPlanMonths.month, month)).run();
+    } else {
+      db()
+        .insert(budgetPlanMonths)
+        .values({ month, planId: plan.id })
+        .onConflictDoUpdate({ target: budgetPlanMonths.month, set: { planId: plan.id } })
+        .run();
+    }
+    return computeBudgetMonth(db(), month);
   });
 
   app.delete('/budgets/:id', async (req, reply) => {

@@ -168,6 +168,13 @@ export function thisMonthNz() {
 export function emptyBudgetMonth(month: string) {
   return {
     month,
+    plan: { id: 1, name: 'Standard', isDefault: true },
+    planChosen: false,
+    plans: [{ id: 1, name: 'Standard', isDefault: true, budgetCount: 0 }],
+    incomeReceivedCents: 0,
+    incomeStillDueCents: 0,
+    estimatedIncomeCents: 0,
+    incomeEstimateBasis: 'recurring' as const,
     elapsed: 0.5,
     budgets: [],
     totalAvailableCents: 0,

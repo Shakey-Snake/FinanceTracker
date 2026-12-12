@@ -6,7 +6,7 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import { accountInfoSchema, authStatusSchema, CSRF_HEADER, CSRF_VALUE } from '@finance/shared';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
-import { openDb, runMigrations } from '../db/client';
+import { migrationsBefore, openDb, runMigrations } from '../db/client';
 import { getSetting, setSetting } from '../db/settings';
 import { FakeAkahu, account, txn } from '../test/fake-akahu';
 import { Registry, registryPaths } from '../users/registry';
@@ -377,13 +377,8 @@ describe('upgrading from a single PIN', () => {
     const dbPath = path.join(dir, 'finance.db');
     // A database as the single-PIN version left it: a PIN, a signed-in phone, and some data.
     const old = openDb(dbPath);
-    runMigrations(old.db);
     // …before migration 0007, which moved sign-in out of this file.
-    old.sqlite.exec(
-      'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)',
-    );
-    old.sqlite.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
-      last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL, user_agent TEXT)`);
+    runMigrations(old.db, migrationsBefore('0007_drop_legacy_sessions', dir));
     setSetting(old.db, 'auth.pin_hash', await hashPin(TEST_PIN));
     const token = 'token-from-the-phone';
     const now = new Date();

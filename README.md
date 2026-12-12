@@ -335,9 +335,22 @@ The **Plan** tab has three sections, **Budgets**, **Recurring** and **Forecast**
   - Progress bars turn amber at 85% and red when you're over. The thin line marks how far
     through the month you are.
   - **Roll over** carries unspent money into the next month, and overspending reduces it.
-  - Use the arrows to look at other months.
+    It counts from the month the budget was set up.
+  - Use the arrows to look at other months. Budgets apply to earlier months too, even before
+    you set them up, so you can see how past spending compares (at the budget's first amount).
   - **Changing an amount applies from the month you're viewing onwards.** Earlier months keep
     their amounts, so past results and rollover don't change.
+- **Budget plans:** keep more than one set of budgets, e.g. "Standard" and "Christmas".
+  - Pick a month's plan with **Budget plan** at the top of Plan. Months you haven't picked use
+    the default plan.
+  - **Manage plans** creates a plan (empty, or a copy of another plan's budgets), renames
+    plans, changes the default, and deletes plans other than the default (with their budgets).
+  - Rollover only counts months that use the same plan.
+  - Your existing budgets became the "Standard" plan.
+- **Estimated income:** the month's income so far plus what's still expected. That's your
+  recurring income still due, or, if you haven't set any up under Recurring, about your
+  average over the last 3 months. It counts money in that's in an income category or
+  uncategorised (refunds don't count). It also shows what's left after your budgets.
 - **Total budget:** an optional overall monthly limit for all spending, budgeted or not
   (transfers excluded). The card shows spending against it, how much is allocated to
   category budgets, how much is left to allocate (or over-allocated), and bills still due this

@@ -185,7 +185,7 @@ describe('Budgets page', () => {
   it('switches months', async () => {
     const api = mockApi(baseRoutes());
     renderAt('/budgets');
-    await screen.findByText(/No budgets for/);
+    await screen.findByText(/No budgets in Standard for/);
     fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
     await waitFor(() =>
       expect(api.find('GET', '/budgets').some((c) => c.query.get('month') !== thisMonthNz())).toBe(
@@ -222,6 +222,7 @@ describe('Budgets page', () => {
       amountCents: 65050,
       rollover: true,
       startMonth: thisMonthNz(),
+      planId: 1,
     });
   });
 });

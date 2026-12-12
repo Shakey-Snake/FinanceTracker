@@ -72,15 +72,25 @@ export function upcoming(db: Db, from: string, to: string): UpcomingItem[] {
 }
 
 /**
- * Bills (money out) still due in `month` after today. Zero for past months; the whole month for
- * future months.
+ * Recurring items still due in `month` after today, as a positive total: bills (money out) or
+ * income (money in). Zero for past months; the whole month for future months.
  */
-export function billsStillDue(db: Db, month: string, now = new Date()): number {
+function stillDue(db: Db, month: string, now: Date, kind: 'bills' | 'income'): number {
   const today = todayNz(now);
   const monthEnd = `${month}-31`;
   if (monthEnd <= today) return 0;
   const from = `${month}-01` > today ? `${month}-01` : addDays(today, 1);
   return upcoming(db, from, monthEnd)
-    .filter((i) => i.amountCents < 0)
-    .reduce((s, i) => s - i.amountCents, 0);
+    .filter((i) => (kind === 'bills' ? i.amountCents < 0 : i.amountCents > 0))
+    .reduce((s, i) => s + Math.abs(i.amountCents), 0);
+}
+
+/** Bills (money out) still due in `month` after today. */
+export function billsStillDue(db: Db, month: string, now = new Date()): number {
+  return stillDue(db, month, now, 'bills');
+}
+
+/** Recurring income (money in) still due in `month` after today. */
+export function incomeStillDue(db: Db, month: string, now = new Date()): number {
+  return stillDue(db, month, now, 'income');
 }

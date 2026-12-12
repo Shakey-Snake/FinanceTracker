@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { healthResponseSchema } from '@finance/shared';
@@ -42,6 +45,42 @@ describe('unknown routes', () => {
     const res = await app.inject({ method: 'GET', url: '/api/nope' });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toMatchObject({ error: 'Not Found' });
+  });
+});
+
+describe('serving the web app', () => {
+  it('serves files added after start-up, 404s missing files and falls back for pages', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-dist-'));
+    fs.mkdirSync(path.join(dir, 'assets'));
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><p>shell</p>');
+    try {
+      app = await buildApp({
+        requireAuth: false,
+        serveWeb: true,
+        webDir: dir,
+        config: testConfig(),
+      });
+      // A rebuild after start-up: the new file is served straight away.
+      fs.writeFileSync(path.join(dir, 'assets', 'Page-new.js'), 'export {}');
+      const asset = await app.inject({ method: 'GET', url: '/assets/Page-new.js' });
+      expect(asset.statusCode).toBe(200);
+      expect(asset.headers['content-type']).toMatch(/javascript/);
+      expect(asset.headers['cache-control']).toMatch(/immutable/);
+
+      // An old build's file that's gone is a 404, not the page.
+      expect((await app.inject({ method: 'GET', url: '/assets/Page-old.js' })).statusCode).toBe(
+        404,
+      );
+      expect((await app.inject({ method: 'GET', url: '/missing.png' })).statusCode).toBe(404);
+
+      const page = await app.inject({ method: 'GET', url: '/reports?x=1' });
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('shell');
+    } finally {
+      await app?.close();
+      app = undefined;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
